@@ -3,7 +3,7 @@ import { authClient } from './lib/auth-client';
 import { AuthDialog } from './components/AuthDialog';
 import './auth.css';
 
-type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Watch parties' | 'Events' | 'Dashboard';
+type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Watch parties' | 'Events' | 'Dashboard';
 
 type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
 type Channel = { id: string; community_id: string; name: string; description: string; channel_type: string; position: number };
@@ -12,13 +12,13 @@ type CommunityMember = { user_id: string; role: 'owner' | 'admin' | 'moderator' 
 type CommunityInvite = { id: string; token: string; created_by: string; expires_at: string; created_at: string };
 type MusicTrack = { id: string; title: string; artist: string; audio_url: string; created_at: string };
 type MusicPlaylist = { id: string; name: string; created_at: string };
-type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };
+type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };\ntype VoiceParticipant = { user_id: string; name: string; image?: string | null };\ntype VoiceSignal = { id: number; sender_user_id: string; signal_type: 'offer' | 'answer' | 'ice'; payload: RTCSessionDescriptionInit | RTCIceCandidateInit };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
   { label: 'Communities', icon: '◇', detail: 'Find and manage your communities.' },
   { label: 'Messages', icon: '▤', detail: 'Conversations and channel discussions.' },
-  { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },
+  { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },\n  { label: 'Voice rooms', icon: '◉', detail: 'Talk live with your community.' },
   { label: 'Watch parties', icon: '▷', detail: 'Gather around supported video sources.' },
   { label: 'Events', icon: '▦', detail: 'Plan community events and movie nights.' },
   { label: 'Dashboard', icon: '⚙', detail: 'Community settings and moderation tools.' },
@@ -72,7 +72,7 @@ function App() {
   const [roomLoading, setRoomLoading] = useState(false);
   const [listeningEnabled, setListeningEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastRoomSyncAt = useRef(0);
+  const lastRoomSyncAt = useRef(0);\n  const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);\n  const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');\n  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);\n  const [voiceMuted, setVoiceMuted] = useState(false);\n  const [voiceConnecting, setVoiceConnecting] = useState(false);\n  const [voiceError, setVoiceError] = useState('');\n  const [voiceStatus, setVoiceStatus] = useState('');\n  const voiceStreamRef = useRef<MediaStream | null>(null);\n  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());\n  const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());\n  const voiceSignalCursor = useRef(0);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -287,6 +287,155 @@ function App() {
     setMusicRoomCode(null); setMusicRoom(null); setListeningEnabled(false);
     const next = new URL(window.location.href); next.searchParams.delete('listen'); window.history.replaceState({}, '', next);
   }
+
+  async function sendVoiceSignal(code: string, toUserId: string, type: VoiceSignal['signal_type'], payload: unknown) {
+    const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/signals`, {
+      method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ to_user_id: toUserId, type, payload }),
+    });
+    if (!response.ok) throw new Error('Could not send voice connection signal.');
+  }
+
+  function closeVoicePeer(userId: string) {
+    const peer = voicePeersRef.current.get(userId);
+    if (peer) { peer.ontrack = null; peer.onicecandidate = null; peer.close(); }
+    voicePeersRef.current.delete(userId);
+    const audio = voiceAudioRef.current.get(userId);
+    if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
+    voiceAudioRef.current.delete(userId);
+  }
+
+  async function connectVoicePeer(code: string, participant: VoiceParticipant, initiate: boolean) {
+    if (!user || participant.user_id === user.id || voicePeersRef.current.has(participant.user_id)) return;
+    const peer = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    voicePeersRef.current.set(participant.user_id, peer);
+    voiceStreamRef.current?.getTracks().forEach((track) => peer.addTrack(track, voiceStreamRef.current!));
+    peer.onicecandidate = (event) => {
+      if (event.candidate) void sendVoiceSignal(code, participant.user_id, 'ice', event.candidate.toJSON()).catch((error) => setVoiceError(error instanceof Error ? error.message : 'Voice signal failed.'));
+    };
+    peer.ontrack = (event) => {
+      let audio = voiceAudioRef.current.get(participant.user_id);
+      if (!audio) {
+        audio = new Audio();
+        audio.autoplay = true;
+        audio.setAttribute('playsinline', 'true');
+        voiceAudioRef.current.set(participant.user_id, audio);
+      }
+      audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+      void audio.play().catch(() => setVoiceStatus('Tap the page once to allow incoming audio.'));
+    };
+    peer.onconnectionstatechange = () => {
+      if (peer.connectionState === 'failed' || peer.connectionState === 'closed') closeVoicePeer(participant.user_id);
+    };
+    if (initiate) {
+      const offer = await peer.createOffer();
+      await peer.setLocalDescription(offer);
+      await sendVoiceSignal(code, participant.user_id, 'offer', peer.localDescription);
+    }
+  }
+
+  async function startVoiceRoom() {
+    if (!user) { setAuthOpen(true); return; }
+    setVoiceError(''); setVoiceStatus('Requesting microphone access…'); setVoiceConnecting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const response = await fetch('/api/voice/rooms', { method: 'POST', credentials: 'include' });
+      const data = await response.json() as { room?: { code: string } };
+      if (!response.ok || !data.room) throw new Error('Could not create a voice room.');
+      voiceStreamRef.current = stream;
+      setVoiceMuted(false); setVoiceRoomCode(data.room.code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
+    } catch (error) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
+      setVoiceError(error instanceof Error ? error.message : 'Could not start microphone.');
+      setVoiceStatus(''); setVoiceConnecting(false);
+    }
+  }
+
+  async function joinVoiceRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) { setAuthOpen(true); return; }
+    const code = voiceRoomInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 8) { setVoiceError('Enter the 8-character room code.'); return; }
+    setVoiceError(''); setVoiceConnecting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include' });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 8-person limit.' : 'Could not join that voice room.');
+      voiceStreamRef.current = stream; setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
+    } catch (error) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
+      setVoiceError(error instanceof Error ? error.message : 'Could not join voice room.'); setVoiceConnecting(false);
+    }
+  }
+
+  async function leaveVoiceRoom() {
+    const code = voiceRoomCode;
+    if (code) await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    voicePeersRef.current.forEach((_peer, id) => closeVoicePeer(id));
+    voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
+    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError('');\n    const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
+  }
+
+  function toggleVoiceMute() {
+    const nextMuted = !voiceMuted;
+    voiceStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
+    setVoiceMuted(nextMuted);
+  }
+
+  useEffect(() => {
+    if (!voiceRoomCode || !user) return;
+    let cancelled = false;
+    let busy = false;
+    const poll = async () => {
+      if (busy || cancelled) return;
+      busy = true;
+      try {
+        const roomResponse = await fetch(`/api/voice/rooms/${encodeURIComponent(voiceRoomCode)}`, { credentials: 'include', cache: 'no-store' });
+        const roomData = await roomResponse.json() as { participants?: VoiceParticipant[] };
+        if (!roomResponse.ok || !roomData.participants) throw new Error('Voice room connection was lost.');
+        if (cancelled) return;
+        setVoiceParticipants(roomData.participants);\n        if (window.location.search !== `?voice=${encodeURIComponent(voiceRoomCode)}`) { const next = new URL(window.location.href); next.searchParams.set('voice', voiceRoomCode); window.history.replaceState({}, '', next); }
+        const currentIds = new Set(roomData.participants.map((person) => person.user_id));
+        for (const [peerId] of voicePeersRef.current) if (!currentIds.has(peerId)) closeVoicePeer(peerId);
+        for (const person of roomData.participants) {
+          if (person.user_id !== user.id && user.id.localeCompare(person.user_id) < 0) {
+            await connectVoicePeer(voiceRoomCode, person, true);
+          }
+        }
+        const signalResponse = await fetch(`/api/voice/rooms/${encodeURIComponent(voiceRoomCode)}/signals?after=${voiceSignalCursor.current}`, { credentials: 'include', cache: 'no-store' });
+        const signalData = await signalResponse.json() as { signals?: VoiceSignal[]; cursor?: number };
+        if (!signalResponse.ok) throw new Error('Could not receive voice connection signals.');
+        for (const signal of signalData.signals || []) {
+          const sender = roomData.participants.find((person) => person.user_id === signal.sender_user_id);
+          if (!sender) continue;
+          let peer = voicePeersRef.current.get(sender.user_id);
+          if (signal.signal_type === 'offer') {
+            if (!peer) { await connectVoicePeer(voiceRoomCode, sender, false); peer = voicePeersRef.current.get(sender.user_id); }
+            if (peer) {
+              await peer.setRemoteDescription(signal.payload as RTCSessionDescriptionInit);
+              const answer = await peer.createAnswer(); await peer.setLocalDescription(answer);
+              await sendVoiceSignal(voiceRoomCode, sender.user_id, 'answer', peer.localDescription);
+            }
+          } else if (signal.signal_type === 'answer' && peer) {
+            await peer.setRemoteDescription(signal.payload as RTCSessionDescriptionInit);
+          } else if (signal.signal_type === 'ice') {
+            if (!peer) { await connectVoicePeer(voiceRoomCode, sender, false); peer = voicePeersRef.current.get(sender.user_id); }
+            if (peer) await peer.addIceCandidate(signal.payload as RTCIceCandidateInit).catch(() => undefined);
+          }
+        }
+        voiceSignalCursor.current = signalData.cursor ?? voiceSignalCursor.current;
+        setVoiceStatus(`Connected · ${Math.max(0, roomData.participants.length - 1)} other ${roomData.participants.length === 2 ? 'person' : 'people'}`);
+        setVoiceError('');
+      } catch (error) {
+        if (!cancelled) setVoiceError(error instanceof Error ? error.message : 'Voice connection interrupted.');
+      } finally { busy = false; }
+    };
+    voiceSignalCursor.current = 0;
+    void poll();
+    const interval = window.setInterval(() => void poll(), 1200);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [voiceRoomCode, user?.id]);
 
   async function addMusicTrack(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMusicSaving(true); setMusicError('');
@@ -532,6 +681,21 @@ function App() {
                   )}
                 </>
               )}
+            </section>
+          ) : active === 'Voice rooms' ? (
+            <section className="voice-studio">
+              <div className="voice-hero"><div><span className="eyebrow">DIAMOND VOICE · LIVE CONVERSATIONS</span><h2>Make it a<br/><em>real conversation.</em></h2><p>Start a private room, invite friends with a short code, and talk live. Rooms support up to eight people.</p></div><img src="/diamond.gif" alt=""/></div>
+              {!user ? <div className="empty-state"><div className="empty-icon">◉</div><h2>Sign in to use voice rooms.</h2><p>Your microphone is only requested when you choose to join a room.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : !voiceRoomCode ? <div className="voice-entry-grid">
+                <section className="music-panel"><span className="eyebrow">HOST A ROOM</span><h3>Start a voice room</h3><p className="chat-muted">Create a room and share its invite code with your people.</p><button className="primary-button" onClick={() => void startVoiceRoom()} disabled={voiceConnecting}>{voiceConnecting ? 'Connecting microphone…' : '◉ Start voice room'}</button></section>
+                <section className="music-panel"><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><form className="music-playlist-form" onSubmit={(event) => void joinVoiceRoom(event)}><input value={voiceRoomInput} onChange={(event) => setVoiceRoomInput(event.target.value.toUpperCase())} maxLength={8} placeholder="8-character code" required/><button className="chat-back-button" type="submit" disabled={voiceConnecting}>Join</button></form><p className="chat-muted">Room codes are private. You need an invitation from the host.</p></section>
+              </div> : <section className="voice-live-panel">
+                <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>Diamond Voice</h3><p>{voiceParticipants.length} of 8 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
+                <div className="voice-participants">{voiceParticipants.map((person) => <div className="voice-participant" key={person.user_id}><div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div><strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : 'Your microphone') : 'In the room'}</small></div>)}</div>
+                <div className="voice-controls"><button className={voiceMuted ? 'voice-control muted' : 'voice-control'} onClick={toggleVoiceMute} aria-pressed={voiceMuted}>{voiceMuted ? '♩ Unmute' : '♩ Mute microphone'}</button><button className="voice-control leave" onClick={() => void leaveVoiceRoom()}>Leave room</button></div>
+                <p className="chat-muted">{voiceStatus || 'Connecting your audio…'}</p>
+              </section>}
+              {voiceError && <p className="community-error" role="alert">{voiceError}</p>}
+              <p className="music-note-disclaimer">Voice uses your device microphone only after you grant permission. A peer-to-peer connection is attempted; network restrictions may prevent some participants from connecting.</p>
             </section>
           ) : active === 'Music' ? (
             <section className="music-studio">
