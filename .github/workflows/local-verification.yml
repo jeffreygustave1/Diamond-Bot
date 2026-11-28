@@ -174,6 +174,17 @@ jobs:
           jq -e --arg token "$invite_token" '.invites | length == 1 and .[0].token == $token' /tmp/invite-list.json
           invite_id=$(jq -r '.invites[0].id' /tmp/invite-list.json)
 
+          invitee_id=$(jq -r '.user.id' /tmp/second-signup.json)
+          promote_code=$(curl --silent --show-error --output /tmp/promote.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/communities/$community_id/members/$invitee_id" --data '{"role":"moderator"}')
+          test "$promote_code" = "200" || { cat /tmp/promote.json; exit 1; }
+          jq -e '.member.role == "moderator"' /tmp/promote.json
+          demote_code=$(curl --silent --show-error --output /tmp/demote.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/communities/$community_id/members/$invitee_id" --data '{"role":"member"}')
+          test "$demote_code" = "200" || { cat /tmp/demote.json; exit 1; }
+
           forbidden_role_code=$(curl --silent --show-error --output /tmp/forbidden-role.json --write-out '%{http_code}' \
             --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X PATCH "$base/api/communities/$community_id/members/$(jq -r '.user.id' /tmp/second-signup.json)" \
