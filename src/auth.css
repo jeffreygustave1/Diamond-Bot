@@ -6,3 +6,6 @@
 .auth-switch button{color:#9a753a}
 .auth-submit{background:linear-gradient(110deg,#438fbf,#2d739f);color:#fff}
 .auth-diamond{filter:drop-shadow(0 5px 12px rgba(91,160,198,.22))}
+
+/* Enlarge only the sign-in diamond artwork without changing its layout footprint. */
+.auth-diamond{transform:scale(7);transform-origin:center center}
