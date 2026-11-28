@@ -40,6 +40,37 @@ export default {
       return auth.handler(request);
     }
 
+    const communityChannelsMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/channels$/);
+    if (communityChannelsMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const communityId = communityChannelsMatch[1];
+      const member = await env.DB.prepare('SELECT 1 AS ok FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first();
+      if (!member) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      const result = await env.DB.prepare('SELECT id, community_id, name, description, channel_type, position, created_at FROM channels WHERE community_id = ? ORDER BY position, created_at').bind(communityId).all();
+      return Response.json({ channels: result.results }, { headers: { 'cache-control': 'no-store' } });
+    }
+
+    const channelMessagesMatch = url.pathname.match(/^\/api\/channels\/([^/]+)\/messages$/);
+    if (channelMessagesMatch && (request.method === 'GET' || request.method === 'POST')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const channelId = channelMessagesMatch[1];
+      const channel = await env.DB.prepare('SELECT c.id, c.community_id FROM channels c INNER JOIN community_members cm ON cm.community_id = c.community_id WHERE c.id = ? AND cm.user_id = ?').bind(channelId, session.user.id).first<{ id: string; community_id: string }>();
+      if (!channel) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (request.method === 'GET') {
+        const result = await env.DB.prepare('SELECT m.id, m.channel_id, m.author_id, u.name AS author_name, u.image AS author_image, m.body, m.created_at, m.edited_at FROM messages m INNER JOIN user u ON u.id = m.author_id WHERE m.channel_id = ? ORDER BY m.created_at DESC LIMIT 100').bind(channelId).all();
+        return Response.json({ messages: result.results.reverse() }, { headers: { 'cache-control': 'no-store' } });
+      }
+      let payload: { body?: unknown };
+      try { payload = await request.json() as { body?: unknown }; }
+      catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const body = typeof payload.body === 'string' ? payload.body.trim() : '';
+      if (!body || body.length > 10000) return Response.json({ error: 'INVALID_MESSAGE', message: 'Messages must be between 1 and 10,000 characters.' }, { status: 400 });
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO messages (id, channel_id, author_id, body) VALUES (?, ?, ?, ?)').bind(id, channelId, session.user.id, body).run();
+      return Response.json({ message: { id, channel_id: channelId, author_id: session.user.id, author_name: session.user.name, author_image: session.user.image, body, created_at: new Date().toISOString() } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
     if (url.pathname === '/api/communities' && (request.method === 'GET' || request.method === 'POST')) {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) {
