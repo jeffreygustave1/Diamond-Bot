@@ -59,6 +59,8 @@ jobs:
           signup_code=$(curl --silent --show-error --output /tmp/signup.json --write-out '%{http_code}' \
             --cookie-jar "$jar" --cookie "$jar" \
             -H 'content-type: application/json' \
+            -H 'origin: http://localhost:5173' \
+            -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/auth/sign-up/email" \
             --data "$(jq -n --arg name 'Diamond Bot CI' --arg email "$TEST_EMAIL" --arg password "$password" '{name:$name,email:$email,password:$password}')")
           test "$signup_code" = "200" || { cat /tmp/signup.json; exit 1; }
@@ -71,6 +73,7 @@ jobs:
 
           signout_code=$(curl --silent --show-error --output /tmp/signout.json --write-out '%{http_code}' \
             --cookie "$jar" --cookie-jar "$jar" \
+            -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/auth/sign-out")
           test "$signout_code" = "200" || { cat /tmp/signout.json; exit 1; }
 
@@ -81,6 +84,8 @@ jobs:
           signin_code=$(curl --silent --show-error --output /tmp/signin.json --write-out '%{http_code}' \
             --cookie "$jar" --cookie-jar "$jar" \
             -H 'content-type: application/json' \
+            -H 'origin: http://localhost:5173' \
+            -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/auth/sign-in/email" \
             --data "$(jq -n --arg email "$TEST_EMAIL" --arg password "$password" '{email:$email,password:$password}')")
           test "$signin_code" = "200" || { cat /tmp/signin.json; exit 1; }
