@@ -40,6 +40,63 @@ export default {
       return auth.handler(request);
     }
 
+    const musicTracksPath = url.pathname === '/api/music/tracks';
+    if (musicTracksPath && (request.method === 'GET' || request.method === 'POST')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (request.method === 'GET') {
+        const result = await env.DB.prepare('SELECT id, title, artist, audio_url, created_at FROM music_tracks WHERE user_id = ? ORDER BY created_at DESC').bind(session.user.id).all();
+        return Response.json({ tracks: result.results }, { headers: { 'cache-control': 'no-store' } });
+      }
+      let payload: { title?: unknown; artist?: unknown; audio_url?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+      const artist = typeof payload.artist === 'string' ? payload.artist.trim() : '';
+      let audioUrl: URL;
+      try { audioUrl = new URL(typeof payload.audio_url === 'string' ? payload.audio_url : ''); } catch { return Response.json({ error: 'INVALID_AUDIO_URL' }, { status: 400 }); }
+      if (!title || title.length > 100 || artist.length > 100 || audioUrl.protocol !== 'https:' || audioUrl.username || audioUrl.password) return Response.json({ error: 'INVALID_AUDIO_URL', message: 'Provide a title and a direct HTTPS audio URL.' }, { status: 400 });
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO music_tracks (id, user_id, title, artist, audio_url) VALUES (?, ?, ?, ?, ?)').bind(id, session.user.id, title, artist, audioUrl.toString()).run();
+      return Response.json({ track: { id, title, artist, audio_url: audioUrl.toString(), created_at: new Date().toISOString() } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const musicPlaylistsPath = url.pathname === '/api/music/playlists';
+    if (musicPlaylistsPath && (request.method === 'GET' || request.method === 'POST')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      if (request.method === 'GET') {
+        const result = await env.DB.prepare('SELECT id, name, created_at FROM music_playlists WHERE user_id = ? ORDER BY created_at DESC').bind(session.user.id).all();
+        return Response.json({ playlists: result.results }, { headers: { 'cache-control': 'no-store' } });
+      }
+      let payload: { name?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const name = typeof payload.name === 'string' ? payload.name.trim() : '';
+      if (!name || name.length > 60) return Response.json({ error: 'INVALID_PLAYLIST_NAME' }, { status: 400 });
+      const id = crypto.randomUUID();
+      await env.DB.prepare('INSERT INTO music_playlists (id, user_id, name) VALUES (?, ?, ?)').bind(id, session.user.id, name).run();
+      return Response.json({ playlist: { id, name, created_at: new Date().toISOString() } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const playlistTracksMatch = url.pathname.match(/^\/api\/music\/playlists\/([^/]+)\/tracks$/);
+    if (playlistTracksMatch && (request.method === 'GET' || request.method === 'POST')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const playlistId = playlistTracksMatch[1];
+      const playlist = await env.DB.prepare('SELECT id FROM music_playlists WHERE id = ? AND user_id = ?').bind(playlistId, session.user.id).first();
+      if (!playlist) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (request.method === 'GET') {
+        const result = await env.DB.prepare('SELECT t.id, t.title, t.artist, t.audio_url, t.created_at FROM music_playlist_tracks pt INNER JOIN music_tracks t ON t.id = pt.track_id WHERE pt.playlist_id = ? ORDER BY pt.position, pt.added_at').bind(playlistId).all();
+        return Response.json({ tracks: result.results }, { headers: { 'cache-control': 'no-store' } });
+      }
+      let payload: { track_id?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const trackId = typeof payload.track_id === 'string' ? payload.track_id : '';
+      const ownedTrack = await env.DB.prepare('SELECT id FROM music_tracks WHERE id = ? AND user_id = ?').bind(trackId, session.user.id).first();
+      if (!ownedTrack) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      await env.DB.prepare('INSERT OR IGNORE INTO music_playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), -1) + 1 FROM music_playlist_tracks WHERE playlist_id = ?))').bind(playlistId, trackId, playlistId).run();
+      return Response.json({ added: true }, { status: 201 });
+    }
+
     const inviteJoinMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)\/join$/);
     const invitePreviewMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)$/);
     if (invitePreviewMatch && request.method === 'GET') {
