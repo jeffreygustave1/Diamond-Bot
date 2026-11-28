@@ -199,7 +199,27 @@ jobs:
             "$base/api/invites/$invite_token")
           test "$revoked_preview_code" = "404"
 
-          echo "Auth, community, channel, message, invite, member listing, role permissions and invite revocation tests passed."
+          track_code=$(curl --silent --show-error --output /tmp/music-track.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/music/tracks" --data '{"title":"CI Test Track","artist":"Diamond Bot","audio_url":"https://media.example.com/ci-test.mp3"}')
+          test "$track_code" = "201" || { cat /tmp/music-track.json; exit 1; }
+          jq -e '.track.id and .track.title == "CI Test Track" and .track.audio_url == "https://media.example.com/ci-test.mp3"' /tmp/music-track.json
+          playlist_code=$(curl --silent --show-error --output /tmp/music-playlist.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/music/playlists" --data '{"name":"CI Test Playlist"}')
+          test "$playlist_code" = "201" || { cat /tmp/music-playlist.json; exit 1; }
+          playlist_id=$(jq -r '.playlist.id' /tmp/music-playlist.json)
+          track_id=$(jq -r '.track.id' /tmp/music-track.json)
+          playlist_add_code=$(curl --silent --show-error --output /tmp/music-add.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/music/playlists/$playlist_id/tracks" --data "$(jq -n --arg track_id "$track_id" '{track_id:$track_id}')")
+          test "$playlist_add_code" = "201" || { cat /tmp/music-add.json; exit 1; }
+          playlist_tracks_code=$(curl --silent --show-error --output /tmp/music-tracks.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/music/playlists/$playlist_id/tracks")
+          test "$playlist_tracks_code" = "200" || { cat /tmp/music-tracks.json; exit 1; }
+          jq -e '.tracks | length == 1 and .[0].title == "CI Test Track"' /tmp/music-tracks.json
+
+          echo "Auth, communities, chat, invitations, member roles, music library and playlist tests passed."
 
       - name: Show Worker logs on failure
         if: failure()
