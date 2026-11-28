@@ -131,7 +131,40 @@ jobs:
             --cookie "$jar" "$base/api/channels/$channel_id/messages")
           test "$messages_code" = "200" || { cat /tmp/messages.json; exit 1; }
           jq -e '.messages | length == 1 and .[0].body == "Hello from the Diamond Bot CI test."' /tmp/messages.json
-          echo "Auth, community, channel and message tests passed."
+          invite_code=$(curl --silent --show-error --output /tmp/invite.json --write-out '%{http_code}' \
+            --cookie "$jar" \
+            -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/communities/$community_id/invites")
+          test "$invite_code" = "201" || { cat /tmp/invite.json; exit 1; }
+          invite_token=$(jq -r '.invite.token' /tmp/invite.json)
+          jq -e '.invite.token and (.invite.url | contains("/invite/")) and .invite.expires_in_days == 7' /tmp/invite.json
+
+          preview_code=$(curl --silent --show-error --output /tmp/invite-preview.json --write-out '%{http_code}' \
+            "$base/api/invites/$invite_token")
+          test "$preview_code" = "200" || { cat /tmp/invite-preview.json; exit 1; }
+          jq -e '.invite.community_name == "CI Test Community"' /tmp/invite-preview.json
+
+          second_jar="/tmp/diamond-bot-second-cookies.txt"
+          second_signup_code=$(curl --silent --show-error --output /tmp/second-signup.json --write-out '%{http_code}' \
+            --cookie-jar "$second_jar" --cookie "$second_jar" \
+            -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/auth/sign-up/email" \
+            --data "$(jq -n --arg name 'Diamond Bot Invitee' --arg email "invitee-$TEST_EMAIL" --arg password "$password" '{name:$name,email:$email,password:$password}')")
+          test "$second_signup_code" = "200" || { cat /tmp/second-signup.json; exit 1; }
+
+          join_code=$(curl --silent --show-error --output /tmp/invite-join.json --write-out '%{http_code}' \
+            --cookie "$second_jar" --cookie-jar "$second_jar" \
+            -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/invites/$invite_token/join")
+          test "$join_code" = "200" || { cat /tmp/invite-join.json; exit 1; }
+          jq -e '.community.id and .community.name == "CI Test Community" and .community.role == "member"' /tmp/invite-join.json
+
+          second_communities_code=$(curl --silent --show-error --output /tmp/second-communities.json --write-out '%{http_code}' \
+            --cookie "$second_jar" "$base/api/communities")
+          test "$second_communities_code" = "200" || { cat /tmp/second-communities.json; exit 1; }
+          jq -e '.communities | length == 1 and .[0].name == "CI Test Community" and .[0].role == "member"' /tmp/second-communities.json
+
+          echo "Auth, community, channel, message and invitation tests passed."
 
       - name: Show Worker logs on failure
         if: failure()
