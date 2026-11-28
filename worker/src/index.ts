@@ -16,7 +16,7 @@ function hexToBytes(value: string): Uint8Array | null {
 async function verifyDiscordRequest(request: Request, body: string, publicKeyHex: string): Promise<boolean> {
   const signature = hexToBytes(request.headers.get('X-Signature-Ed25519') ?? '');
   const timestamp = request.headers.get('X-Signature-Timestamp') ?? '';
-  if (!signature || !/^\\d{1,16}$/.test(timestamp)) return false;
+  if (!signature || !/^\d{1,16}$/.test(timestamp)) return false;
   const seconds = Number(timestamp);
   if (!Number.isSafeInteger(seconds) || Math.abs(Date.now() / 1000 - seconds) > 300 || !/^[0-9a-f]{64}$/i.test(publicKeyHex)) return false;
   try {
@@ -67,10 +67,10 @@ export default {
       if (interaction.type === 1) return Response.json({ type: 1 }, { headers: { 'cache-control': 'no-store' } });
       if (interaction.type !== 2 || interaction.data?.name !== 'diamond') return discordEphemeral('Unknown Diamond Bot command. Try /diamond help.');
       const subcommand = interaction.data.options?.find((option) => option.type === 1)?.name ?? 'help';
-      const website = env.APP_ORIGIN.replace(/\\/$/, '');
-      if (subcommand === 'status') return discordEphemeral('💎 Diamond Bot Discord connection is responding.\\nWebsite: ' + website);
+      const website = env.APP_ORIGIN.replace(/\/$/, '');
+      if (subcommand === 'status') return discordEphemeral('💎 Diamond Bot Discord connection is responding.\nWebsite: ' + website);
       if (subcommand === 'website') return discordEphemeral('Open Diamond Bot: ' + website);
-      return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\\n'));
+      return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\n'));
     }
     const auth = createAuth(env);
     if (url.pathname.startsWith('/api/auth/')) {
@@ -540,7 +540,7 @@ export default {
       }
 
       const id = crypto.randomUUID();
-      const slugBase = name.toLowerCase().normalize('NFKD').replace(/[\\u0300-\\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'community';
+      const slugBase = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'community';
       const slug = `${slugBase}-${id.slice(0, 8)}`;
       await env.DB.batch([
         env.DB.prepare('INSERT INTO communities (id, name, slug, description, owner_id) VALUES (?, ?, ?, ?, ?)').bind(id, name, slug, description, session.user.id),
