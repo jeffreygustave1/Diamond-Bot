@@ -115,7 +115,7 @@ export default {
       return Response.json({ room: { id, code, owner_user_id: session.user.id } }, { status: 201, headers: { 'cache-control': 'no-store' } });
     }
 
-    const musicRoomStateMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)\\/state$/);
+    const musicRoomStateMatch = url.pathname.match(new RegExp('^/api/music/rooms/([A-Za-z0-9]+)/state$'));
     if (musicRoomStateMatch && request.method === 'PATCH') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
@@ -132,7 +132,7 @@ export default {
       return Response.json({ updated: true });
     }
 
-    const musicRoomJoinMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)\\/join$/);
+    const musicRoomJoinMatch = url.pathname.match(new RegExp('^/api/music/rooms/([A-Za-z0-9]+)/join$'));
     if (musicRoomJoinMatch && request.method === 'POST') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
@@ -143,7 +143,7 @@ export default {
       return Response.json({ joined: true });
     }
 
-    const musicRoomMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)$/);
+    const musicRoomMatch = url.pathname.match(new RegExp('^/api/music/rooms/([A-Za-z0-9]+)$'));
     if (musicRoomMatch && request.method === 'GET') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
