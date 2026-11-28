@@ -40,6 +40,52 @@ export default {
       return auth.handler(request);
     }
 
+    const inviteJoinMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)\/join$/);
+    const invitePreviewMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)$/);
+    if (invitePreviewMatch && request.method === 'GET') {
+      const invite = await env.DB.prepare(
+        `SELECT ci.token, ci.expires_at, c.id AS community_id, c.name AS community_name, c.description
+         FROM community_invites ci INNER JOIN communities c ON c.id = ci.community_id
+         WHERE ci.token = ? AND ci.expires_at > datetime('now')`,
+      ).bind(invitePreviewMatch[1]).first();
+      if (!invite) return Response.json({ error: 'INVITE_INVALID' }, { status: 404 });
+      return Response.json({ invite }, { headers: { 'cache-control': 'no-store' } });
+    }
+    if (inviteJoinMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const invite = await env.DB.prepare(
+        `SELECT ci.community_id, c.name AS community_name, c.slug
+         FROM community_invites ci INNER JOIN communities c ON c.id = ci.community_id
+         WHERE ci.token = ? AND ci.expires_at > datetime('now')`,
+      ).bind(inviteJoinMatch[1]).first<{ community_id: string; community_name: string; slug: string }>();
+      if (!invite) return Response.json({ error: 'INVITE_INVALID' }, { status: 404 });
+      await env.DB.prepare(
+        "INSERT OR IGNORE INTO community_members (community_id, user_id, role) VALUES (?, ?, 'member')",
+      ).bind(invite.community_id, session.user.id).run();
+      return Response.json({ community: { id: invite.community_id, name: invite.community_name, slug: invite.slug, role: 'member' } }, { status: 200, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const communityInviteMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/invites$/);
+    if (communityInviteMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const communityId = communityInviteMatch[1];
+      const member = await env.DB.prepare(
+        'SELECT role FROM community_members WHERE community_id = ? AND user_id = ?',
+      ).bind(communityId, session.user.id).first<{ role: string }>();
+      if (!member) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (!['owner', 'admin', 'moderator'].includes(member.role)) {
+        return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
+      }
+      const token = crypto.randomUUID();
+      const id = crypto.randomUUID();
+      await env.DB.prepare(
+        "INSERT INTO community_invites (id, token, community_id, created_by, expires_at) VALUES (?, ?, ?, ?, datetime('now', '+7 days'))",
+      ).bind(id, token, communityId, session.user.id).run();
+      return Response.json({ invite: { token, url: new URL('/invite/' + token, request.url).toString(), expires_in_days: 7 } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
     const communityChannelsMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/channels$/);
     if (communityChannelsMatch && request.method === 'GET') {
       const session = await auth.api.getSession({ headers: request.headers });
