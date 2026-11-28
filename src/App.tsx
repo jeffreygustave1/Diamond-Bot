@@ -36,9 +36,30 @@ function App() {
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState('');
   const [messageSending, setMessageSending] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState('');
+  const [inviteError, setInviteError] = useState('');
+  const [inviteToken, setInviteToken] = useState<string | null>(() => window.location.pathname.match(/^\/invite\/([A-Za-z0-9-]+)\/?$/)?.[1] ?? null);
+  const [inviteDetails, setInviteDetails] = useState<{ community_name: string; description: string } | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteJoining, setInviteJoining] = useState(false);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
+
+  useEffect(() => {
+    if (!inviteToken) { setInviteDetails(null); return; }
+    let cancelled = false;
+    setInviteLoading(true); setInviteError('');
+    fetch(`/api/invites/${encodeURIComponent(inviteToken)}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('This invitation is invalid or has expired.');
+        return response.json() as Promise<{ invite: { community_name: string; description: string } }>;
+      })
+      .then((data) => { if (!cancelled) setInviteDetails(data.invite); })
+      .catch((error: unknown) => { if (!cancelled) setInviteError(error instanceof Error ? error.message : 'Could not load invitation.'); })
+      .finally(() => { if (!cancelled) setInviteLoading(false); });
+    return () => { cancelled = true; };
+  }, [inviteToken]);
 
   useEffect(() => {
     if (active !== 'Communities' || !user) return;
@@ -101,6 +122,38 @@ function App() {
     const interval = window.setInterval(() => { void refreshMessages(); }, 4000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [selectedChannelId, user?.id]);
+
+  async function createInvite() {
+    if (!selectedCommunityId) return;
+    setInviteError('');
+    try {
+      const response = await fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/invites`, { method: 'POST', credentials: 'include' });
+      const data = await response.json() as { invite?: { url: string }; error?: string };
+      if (!response.ok || !data.invite) throw new Error(data.error === 'FORBIDDEN' ? 'Only community owners, admins, and moderators can create invites.' : 'Could not create invitation.');
+      setInviteUrl(new URL(data.invite.url, window.location.origin).toString());
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Could not create invitation.');
+    }
+  }
+
+  async function joinInvite() {
+    if (!inviteToken) return;
+    if (!user) { setAuthOpen(true); return; }
+    setInviteJoining(true); setInviteError('');
+    try {
+      const response = await fetch(`/api/invites/${encodeURIComponent(inviteToken)}/join`, { method: 'POST', credentials: 'include' });
+      const data = await response.json() as { community?: Community; error?: string };
+      if (!response.ok || !data.community) throw new Error(data.error === 'INVITE_INVALID' ? 'This invitation is invalid or has expired.' : 'Could not join community.');
+      setCommunities((existing) => [data.community!, ...existing.filter((item) => item.id !== data.community!.id)]);
+      setActive('Communities'); setSelectedCommunityId(data.community.id);
+      setInviteToken(null); setInviteDetails(null);
+      window.history.replaceState({}, '', '/');
+    } catch (error) {
+      setInviteError(error instanceof Error ? error.message : 'Could not join community.');
+    } finally {
+      setInviteJoining(false);
+    }
+  }
 
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -166,7 +219,15 @@ function App() {
         <header className="topbar"><div className="breadcrumbs"><span>Diamond Bot</span><span className="crumb-separator">/</span><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i /> Account foundation</span><button className="help-button">Help & docs</button>{user ? <button className="sign-in-button" onClick={() => void authClient.signOut()}>Sign out <span>↗</span></button> : <button className="sign-in-button" onClick={() => setAuthOpen(true)}>Sign in <span>↗</span></button>}</div></header>
         <section className="page-content">
           <div className="welcome-row"><div><div className="eyebrow">THE COMMUNITY PLATFORM</div><h1>{active === 'Overview' ? 'Your people. Your space.' : active}</h1><p>{current.detail}</p></div><img className="welcome-gem-image" src="/diamond.gif" alt="Animated Diamond Bot diamond" /></div>
-          {active === 'Overview' ? (
+          {inviteToken ? (
+            <section className="empty-state invite-landing">
+              <div className="empty-icon">✧</div><div className="eyebrow">YOU'RE INVITED</div>
+              <h2>{inviteLoading ? 'Checking your invitation…' : inviteDetails ? `Join ${inviteDetails.community_name}` : 'Community invitation'}</h2>
+              <p>{inviteError || inviteDetails?.description || (inviteDetails ? 'You have been invited to join this Diamond Bot community.' : 'Loading invitation details…')}</p>
+              {inviteDetails && (user ? <button className="primary-button" onClick={() => void joinInvite()} disabled={inviteJoining}>{inviteJoining ? 'Joining…' : 'Join community'} <span>→</span></button> : <button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in to join <span>→</span></button>)}
+              <button className="text-button" onClick={() => { setInviteToken(null); window.history.replaceState({}, '', '/'); }}>Back to Diamond Bot</button>
+            </section>
+          ) : active === 'Overview' ? (
             <>
               <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">WELCOME TO DIAMOND BOT</div><h2>Everything your community needs.<br /><em>All connected.</em></h2><p>Bring conversations, shared listening, watch parties, events, and community tools into one beautiful home.</p><div className="hero-actions"><button className="primary-button" onClick={() => setActive('Communities')}>Explore communities <span>→</span></button><button className="text-button" onClick={() => setAuthOpen(true)}>Create your account</button></div></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><img className="diamond-art-image" src="/diamond.gif" alt="" /><div className="orbit orbit-one"/><div className="orbit orbit-two"/></div></section>
               <div className="section-heading"><div><h3>One platform, many possibilities</h3><p>Start with the essentials. Grow at your own pace.</p></div><span className="section-note">YOUR COMMUNITY HUB</span></div>
@@ -193,7 +254,7 @@ function App() {
                   </form>
                   {selectedCommunityId ? (
                     <section className="chat-workspace">
-                      <div className="chat-workspace-head"><button className="chat-back-button" onClick={() => { setSelectedCommunityId(null); setSelectedChannelId(null); }}>← Your communities</button><div><h2>{communities.find((item) => item.id === selectedCommunityId)?.name}</h2><p>Community conversation space</p></div></div>
+                      <div className="chat-workspace-head"><button className="chat-back-button" onClick={() => { setSelectedCommunityId(null); setSelectedChannelId(null); }}>← Your communities</button><div><h2>{communities.find((item) => item.id === selectedCommunityId)?.name}</h2><p>Community conversation space</p></div><button className="chat-back-button" onClick={() => void createInvite()}>＋ Create invite</button></div>{inviteUrl && <div className="invite-share-row"><span>{inviteUrl}</span><button className="chat-back-button" onClick={() => void navigator.clipboard.writeText(inviteUrl)}>Copy link</button></div>}{inviteError && <p className="community-error" role="alert">{inviteError}</p>}
                       <div className="chat-layout">
                         <aside className="channel-rail"><div className="channel-rail-title">CHANNELS</div>{channels.map((channel) => <button key={channel.id} className={`channel-choice ${selectedChannelId === channel.id ? 'selected' : ''}`} onClick={() => setSelectedChannelId(channel.id)}># {channel.name}</button>)}{!channels.length && !chatLoading && <p className="chat-muted">No channels yet.</p>}</aside>
                         <section className="message-panel"><div className="message-panel-head"><strong># {channels.find((item) => item.id === selectedChannelId)?.name || 'general'}</strong><span>Live updates · 4 sec</span></div>
