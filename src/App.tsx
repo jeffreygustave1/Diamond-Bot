@@ -12,13 +12,16 @@ type CommunityMember = { user_id: string; role: 'owner' | 'admin' | 'moderator' 
 type CommunityInvite = { id: string; token: string; created_by: string; expires_at: string; created_at: string };
 type MusicTrack = { id: string; title: string; artist: string; audio_url: string; created_at: string };
 type MusicPlaylist = { id: string; name: string; created_at: string };
-type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };\ntype VoiceParticipant = { user_id: string; name: string; image?: string | null };\ntype VoiceSignal = { id: number; sender_user_id: string; signal_type: 'offer' | 'answer' | 'ice'; payload: RTCSessionDescriptionInit | RTCIceCandidateInit };
+type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };
+type VoiceParticipant = { user_id: string; name: string; image?: string | null };
+type VoiceSignal = { id: number; sender_user_id: string; signal_type: 'offer' | 'answer' | 'ice'; payload: RTCSessionDescriptionInit | RTCIceCandidateInit };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
   { label: 'Communities', icon: '◇', detail: 'Find and manage your communities.' },
   { label: 'Messages', icon: '▤', detail: 'Conversations and channel discussions.' },
-  { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },\n  { label: 'Voice rooms', icon: '◉', detail: 'Talk live with your community.' },
+  { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },
+  { label: 'Voice rooms', icon: '◉', detail: 'Talk live with your community.' },
   { label: 'Watch parties', icon: '▷', detail: 'Gather around supported video sources.' },
   { label: 'Events', icon: '▦', detail: 'Plan community events and movie nights.' },
   { label: 'Dashboard', icon: '⚙', detail: 'Community settings and moderation tools.' },
@@ -72,7 +75,19 @@ function App() {
   const [roomLoading, setRoomLoading] = useState(false);
   const [listeningEnabled, setListeningEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastRoomSyncAt = useRef(0);\n  const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);\n  const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');\n  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);\n  const [voiceMuted, setVoiceMuted] = useState(false);\n  const [voiceConnecting, setVoiceConnecting] = useState(false);\n  const [voiceError, setVoiceError] = useState('');\n  const [voiceStatus, setVoiceStatus] = useState('');\n  const voiceStreamRef = useRef<MediaStream | null>(null);\n  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());\n  const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());\n  const voiceSignalCursor = useRef(0);\n  const pendingVoiceIce = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
+  const lastRoomSyncAt = useRef(0);
+  const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);
+  const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');
+  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);
+  const [voiceMuted, setVoiceMuted] = useState(false);
+  const [voiceConnecting, setVoiceConnecting] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const [voiceStatus, setVoiceStatus] = useState('');
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const voiceSignalCursor = useRef(0);
+  const pendingVoiceIce = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -374,7 +389,8 @@ function App() {
     if (code) await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
     voicePeersRef.current.forEach((_peer, id) => closeVoicePeer(id));
     voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
-    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();\n    const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
+    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();
+    const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
   }
 
   function toggleVoiceMute() {
@@ -395,7 +411,8 @@ function App() {
         const roomData = await roomResponse.json() as { participants?: VoiceParticipant[] };
         if (!roomResponse.ok || !roomData.participants) throw new Error('Voice room connection was lost.');
         if (cancelled) return;
-        setVoiceParticipants(roomData.participants);\n        if (window.location.search !== `?voice=${encodeURIComponent(voiceRoomCode)}`) { const next = new URL(window.location.href); next.searchParams.set('voice', voiceRoomCode); window.history.replaceState({}, '', next); }
+        setVoiceParticipants(roomData.participants);
+        if (window.location.search !== `?voice=${encodeURIComponent(voiceRoomCode)}`) { const next = new URL(window.location.href); next.searchParams.set('voice', voiceRoomCode); window.history.replaceState({}, '', next); }
         const currentIds = new Set(roomData.participants.map((person) => person.user_id));
         for (const [peerId] of voicePeersRef.current) if (!currentIds.has(peerId)) closeVoicePeer(peerId);
         for (const person of roomData.participants) {
