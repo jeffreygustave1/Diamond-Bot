@@ -61,3 +61,24 @@
 .message-composer button span{padding-left:8px}
 .chat-error{margin:0 14px 8px}
 @media(max-width:700px){.chat-layout{grid-template-columns:108px minmax(0,1fr);min-height:420px}.chat-workspace-head{gap:10px;padding:13px}.chat-back-button{padding:7px 8px}.channel-rail{padding:12px 6px}.channel-choice{padding:9px 6px;font-size:10px}.message-list{padding:13px;min-height:280px}.message-panel-head{padding:13px}.message-composer{padding:9px}.message-composer button{padding:0 10px}}
+
+/* Community members, roles and invite administration */
+.community-management{padding:17px 20px;border-bottom:1px solid #edf2f7;background:linear-gradient(110deg,#fff,#fbfdff)}
+.management-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.management-heading h3{margin:4px 0 0;color:#304963;font-size:14px}
+.management-heading>span,.management-subhead{color:#a0afbd;font-size:9px;font-weight:800;letter-spacing:1.1px}
+.member-list{display:grid;gap:7px}
+.member-row{display:flex;align-items:center;gap:10px;min-width:0;padding:8px 10px;border:1px solid #edf2f7;border-radius:10px;background:rgba(255,255,255,.9)}
+.member-row>img{width:30px;height:30px;flex:0 0 30px;border-radius:50%;object-fit:cover;background:#eaf4fb}
+.member-identity{display:grid;gap:3px;min-width:0;flex:1}
+.member-identity strong,.invite-row strong{overflow:hidden;color:#405870;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+.member-identity span,.invite-row span{color:#9aa9b8;font-size:9px}
+.member-row select{max-width:112px;border:1px solid #e2edf6;border-radius:8px;background:#fff;padding:6px;color:#607a92;font:inherit;font-size:9px}
+.role-owner{background:#fff5df;color:#9b783c}.role-admin{background:#edf4ff;color:#4e7fbd}.role-moderator{background:#f2efff;color:#8270b8}
+.manage-remove{border:0;background:transparent;color:#b66e70;font-size:9px;cursor:pointer}
+.manage-remove:disabled{opacity:.5}
+.invite-management{display:grid;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #edf2f7}
+.invite-row{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid #edf2f7;border-radius:9px}
+.invite-row>div{display:grid;gap:3px;min-width:0;flex:1}
+.invite-row .chat-back-button{padding:6px 9px}
+@media(max-width:700px){.community-management{padding:14px 10px}.member-row{gap:7px;padding:7px}.member-row select{max-width:91px;padding:6px 4px}.member-identity strong{max-width:105px}.invite-row{gap:6px}}
