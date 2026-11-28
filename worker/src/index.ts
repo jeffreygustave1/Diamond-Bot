@@ -159,6 +159,75 @@ export default {
       return Response.json({ room: { ...room, is_playing: Boolean(room.is_playing) }, track, participants: participants.results }, { headers: { 'cache-control': 'no-store' } });
     }
 
+    const createWatchPartyPath = url.pathname === '/api/watch/parties';
+    if (createWatchPartyPath && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      let payload: { title?: unknown; video_url?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const title = typeof payload.title === 'string' ? payload.title.trim() : '';
+      let videoUrl: URL;
+      try { videoUrl = new URL(typeof payload.video_url === 'string' ? payload.video_url : ''); } catch { return Response.json({ error: 'INVALID_VIDEO_URL' }, { status: 400 }); }
+      const extension = videoUrl.pathname.toLowerCase().match(/\\.(mp4|webm|ogv)$/)?.[1];
+      if (!title || title.length > 80 || videoUrl.protocol !== 'https:' || videoUrl.username || videoUrl.password || !extension) return Response.json({ error: 'INVALID_VIDEO_URL', message: 'Provide a title and a direct HTTPS MP4, WebM, or Ogg video URL.' }, { status: 400 });
+      const id = crypto.randomUUID();
+      const code = crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO watch_parties (id, code, owner_user_id, title, video_url) VALUES (?, ?, ?, ?, ?)').bind(id, code, session.user.id, title, videoUrl.toString()),
+        env.DB.prepare('INSERT INTO watch_party_members (party_id, user_id) VALUES (?, ?)').bind(id, session.user.id),
+      ]);
+      return Response.json({ room: { id, code, owner_user_id: session.user.id, title, video_url: videoUrl.toString() } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const watchPartyJoinMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/join$/);
+    if (watchPartyJoinMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const party = await env.DB.prepare('SELECT id FROM watch_parties WHERE code = ?').bind(watchPartyJoinMatch[1].toUpperCase()).first<{ id: string }>();
+      if (!party) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      await env.DB.prepare('INSERT OR IGNORE INTO watch_party_members (party_id, user_id) VALUES (?, ?)').bind(party.id, session.user.id).run();
+      return Response.json({ joined: true });
+    }
+
+    const watchPartyStateMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/state$/);
+    if (watchPartyStateMatch && request.method === 'PATCH') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const party = await env.DB.prepare('SELECT id, owner_user_id FROM watch_parties WHERE code = ?').bind(watchPartyStateMatch[1].toUpperCase()).first<{ id: string; owner_user_id: string }>();
+      if (!party) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      if (party.owner_user_id !== session.user.id) return Response.json({ error: 'HOST_ONLY' }, { status: 403 });
+      let payload: { is_playing?: unknown; position_seconds?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const position = Number(payload.position_seconds);
+      if (typeof payload.is_playing !== 'boolean' || !Number.isFinite(position) || position < 0 || position > 86400) return Response.json({ error: 'INVALID_PLAYBACK_STATE' }, { status: 400 });
+      await env.DB.prepare("UPDATE watch_parties SET is_playing = ?, playback_position_seconds = ?, updated_at = datetime('now') WHERE id = ?").bind(payload.is_playing ? 1 : 0, position, party.id).run();
+      return Response.json({ updated: true });
+    }
+
+    const watchPartyLeaveMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/leave$/);
+    if (watchPartyLeaveMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const party = await env.DB.prepare('SELECT id FROM watch_parties WHERE code = ?').bind(watchPartyLeaveMatch[1].toUpperCase()).first<{ id: string }>();
+      if (!party) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      await env.DB.prepare('DELETE FROM watch_party_members WHERE party_id = ? AND user_id = ?').bind(party.id, session.user.id).run();
+      const remaining = await env.DB.prepare('SELECT COUNT(*) AS count FROM watch_party_members WHERE party_id = ?').bind(party.id).first<{ count: number }>();
+      if ((remaining?.count ?? 0) === 0) await env.DB.prepare('DELETE FROM watch_parties WHERE id = ?').bind(party.id).run();
+      return Response.json({ left: true });
+    }
+
+    const watchPartyMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)$/);
+    if (watchPartyMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const party = await env.DB.prepare('SELECT id, code, owner_user_id, title, video_url, playback_position_seconds, is_playing, updated_at FROM watch_parties WHERE code = ?').bind(watchPartyMatch[1].toUpperCase()).first<{ id: string; code: string; owner_user_id: string; title: string; video_url: string; playback_position_seconds: number; is_playing: number; updated_at: string }>();
+      if (!party) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      const member = await env.DB.prepare('SELECT 1 AS ok FROM watch_party_members WHERE party_id = ? AND user_id = ?').bind(party.id, session.user.id).first();
+      if (!member) return Response.json({ error: 'ROOM_ACCESS_REQUIRED' }, { status: 403 });
+      const participants = await env.DB.prepare('SELECT u.id AS user_id, u.name, u.image FROM watch_party_members wm INNER JOIN user u ON u.id = wm.user_id WHERE wm.party_id = ? ORDER BY wm.joined_at').bind(party.id).all();
+      return Response.json({ room: { ...party, is_playing: Boolean(party.is_playing), participants: participants.results } }, { headers: { 'cache-control': 'no-store' } });
+    }
+
     const inviteJoinMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)\/join$/);
     const invitePreviewMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)$/);
     if (invitePreviewMatch && request.method === 'GET') {
