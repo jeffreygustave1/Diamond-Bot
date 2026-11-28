@@ -285,30 +285,30 @@ jobs:
             -X POST "$base/api/voice/rooms/$voice_code/leave")
           test "$voice_leave_code" = "200" || { cat /tmp/voice-leave.json; exit 1; }
 
-          watch_create_code=$(curl --silent --show-error --output /tmp/watch-create.json --write-out '%{http_code}' \\
-            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \\
+          watch_create_code=$(curl --silent --show-error --output /tmp/watch-create.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/watch/parties" --data '{"title":"CI Movie Night","video_url":"https://media.example.com/movie.mp4"}')
           test "$watch_create_code" = "201" || { cat /tmp/watch-create.json; exit 1; }
           watch_code=$(jq -r '.room.code' /tmp/watch-create.json)
           test "$(jq -r '.room.title' /tmp/watch-create.json)" = "CI Movie Night"
-          watch_join_code=$(curl --silent --show-error --output /tmp/watch-join.json --write-out '%{http_code}' \\
-            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \\
+          watch_join_code=$(curl --silent --show-error --output /tmp/watch-join.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/watch/parties/$watch_code/join")
           test "$watch_join_code" = "200" || { cat /tmp/watch-join.json; exit 1; }
-          watch_state_code=$(curl --silent --show-error --output /tmp/watch-state.json --write-out '%{http_code}' \\
-            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \\
+          watch_state_code=$(curl --silent --show-error --output /tmp/watch-state.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X PATCH "$base/api/watch/parties/$watch_code/state" --data '{"is_playing":true,"position_seconds":32.5}')
           test "$watch_state_code" = "200" || { cat /tmp/watch-state.json; exit 1; }
-          watch_get_code=$(curl --silent --show-error --output /tmp/watch-get.json --write-out '%{http_code}' \\
+          watch_get_code=$(curl --silent --show-error --output /tmp/watch-get.json --write-out '%{http_code}' \
             --cookie "$second_jar" "$base/api/watch/parties/$watch_code")
           test "$watch_get_code" = "200" || { cat /tmp/watch-get.json; exit 1; }
           jq -e '.room.title == "CI Movie Night" and .room.is_playing == true and .room.playback_position_seconds == 32.5 and (.room.participants | length == 2)' /tmp/watch-get.json
-          watch_guest_control=$(curl --silent --show-error --output /tmp/watch-forbidden.json --write-out '%{http_code}' \\
-            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \\
+          watch_guest_control=$(curl --silent --show-error --output /tmp/watch-forbidden.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X PATCH "$base/api/watch/parties/$watch_code/state" --data '{"is_playing":false,"position_seconds":0}')
           test "$watch_guest_control" = "403" || { cat /tmp/watch-forbidden.json; exit 1; }
-          watch_invalid_url=$(curl --silent --show-error --output /tmp/watch-invalid.json --write-out '%{http_code}' \\
-            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \\
+          watch_invalid_url=$(curl --silent --show-error --output /tmp/watch-invalid.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/watch/parties" --data '{"title":"Bad link","video_url":"https://example.com/watch?v=123"}')
           test "$watch_invalid_url" = "400"
           echo "Auth, communities, chat, invitations, member roles, music, shared listening, voice, video and watch-party sync passed."
