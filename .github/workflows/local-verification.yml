@@ -311,6 +311,17 @@ jobs:
             --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/watch/parties" --data '{"title":"Bad link","video_url":"https://example.com/watch?v=123"}')
           test "$watch_invalid_url" = "400"
+          watch_guest_leave=$(curl --silent --show-error --output /tmp/watch-guest-leave.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/watch/parties/$watch_code/leave")
+          test "$watch_guest_leave" = "200" || { cat /tmp/watch-guest-leave.json; exit 1; }
+          watch_host_leave=$(curl --silent --show-error --output /tmp/watch-host-leave.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/watch/parties/$watch_code/leave")
+          test "$watch_host_leave" = "200" || { cat /tmp/watch-host-leave.json; exit 1; }
+          watch_closed_code=$(curl --silent --show-error --output /tmp/watch-closed.json --write-out '%{http_code}' \
+            --cookie "$second_jar" "$base/api/watch/parties/$watch_code")
+          test "$watch_closed_code" = "404"
           echo "Auth, communities, chat, invitations, member roles, music, shared listening, voice, video and watch-party sync passed."
 
       - name: Show Worker logs on failure
