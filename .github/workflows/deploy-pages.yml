@@ -1,6 +1,8 @@
 name: Diamond Bot website deployment
 
 on:
+  schedule:
+    - cron: '*/5 * * * *'
   push:
     branches:
       - main
@@ -25,7 +27,7 @@ permissions:
 
 jobs:
   deploy-pages:
-    if: ${{ github.event_name == 'push' || inputs.confirm_publish == 'PUBLISH' }}
+    if: ${{ github.event_name == 'push' || github.event_name == 'schedule' || inputs.confirm_publish == 'PUBLISH' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
