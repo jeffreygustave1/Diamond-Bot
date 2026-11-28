@@ -287,7 +287,7 @@ export default {
       if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
       const count = await env.DB.prepare('SELECT COUNT(*) AS count FROM voice_room_members WHERE room_id = ?').bind(room.id).first<{ count: number }>();
       const already = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
-      if (!already && (count?.count ?? 0) >= 8) return Response.json({ error: 'ROOM_FULL' }, { status: 409 });
+      if (!already && (count?.count ?? 0) >= 6) return Response.json({ error: 'ROOM_FULL' }, { status: 409 });
       await env.DB.prepare('INSERT OR IGNORE INTO voice_room_members (room_id, user_id) VALUES (?, ?)').bind(room.id, session.user.id).run();
       return Response.json({ joined: true });
     }
@@ -350,6 +350,11 @@ export default {
       if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
       const member = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
       if (!member) return Response.json({ error: 'ROOM_ACCESS_REQUIRED' }, { status: 403 });
+      await env.DB.batch([
+        env.DB.prepare("UPDATE voice_room_members SET last_seen_at = datetime('now') WHERE room_id = ? AND user_id = ?").bind(room.id, session.user.id),
+        env.DB.prepare("DELETE FROM voice_room_members WHERE room_id = ? AND last_seen_at < datetime('now', '-45 seconds')").bind(room.id),
+        env.DB.prepare("DELETE FROM voice_signals WHERE room_id = ? AND created_at < datetime('now', '-1 day')").bind(room.id),
+      ]);
       const result = await env.DB.prepare(
         'SELECT m.user_id, u.name, u.image, m.joined_at FROM voice_room_members m INNER JOIN user u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at',
       ).bind(room.id).all();
