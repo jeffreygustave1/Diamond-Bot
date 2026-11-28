@@ -208,11 +208,15 @@ export default {
     if (watchPartyLeaveMatch && request.method === 'POST') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
-      const party = await env.DB.prepare('SELECT id FROM watch_parties WHERE code = ?').bind(watchPartyLeaveMatch[1].toUpperCase()).first<{ id: string }>();
+      const party = await env.DB.prepare('SELECT id, owner_user_id FROM watch_parties WHERE code = ?').bind(watchPartyLeaveMatch[1].toUpperCase()).first<{ id: string; owner_user_id: string }>();
       if (!party) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
-      await env.DB.prepare('DELETE FROM watch_party_members WHERE party_id = ? AND user_id = ?').bind(party.id, session.user.id).run();
-      const remaining = await env.DB.prepare('SELECT COUNT(*) AS count FROM watch_party_members WHERE party_id = ?').bind(party.id).first<{ count: number }>();
-      if ((remaining?.count ?? 0) === 0) await env.DB.prepare('DELETE FROM watch_parties WHERE id = ?').bind(party.id).run();
+      if (party.owner_user_id === session.user.id) {
+        await env.DB.prepare('DELETE FROM watch_parties WHERE id = ?').bind(party.id).run();
+      } else {
+        await env.DB.prepare('DELETE FROM watch_party_members WHERE party_id = ? AND user_id = ?').bind(party.id, session.user.id).run();
+        const remaining = await env.DB.prepare('SELECT COUNT(*) AS count FROM watch_party_members WHERE party_id = ?').bind(party.id).first<{ count: number }>();
+        if ((remaining?.count ?? 0) === 0) await env.DB.prepare('DELETE FROM watch_parties WHERE id = ?').bind(party.id).run();
+      }
       return Response.json({ left: true });
     }
 
