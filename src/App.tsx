@@ -3,7 +3,7 @@ import { authClient } from './lib/auth-client';
 import { AuthDialog } from './components/AuthDialog';
 import './auth.css';
 
-type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Watch parties' | 'Events' | 'Dashboard';
+type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Video rooms' | 'Watch parties' | 'Events' | 'Dashboard';
 
 type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
 type Channel = { id: string; community_id: string; name: string; description: string; channel_type: string; position: number };
@@ -22,6 +22,8 @@ const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Messages', icon: '▤', detail: 'Conversations and channel discussions.' },
   { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },
   { label: 'Voice rooms', icon: '◉', detail: 'Talk live with your community.' },
+  { label: 'Video rooms', icon: '▣', detail: 'See your people face to face.' },
+  { label: 'Video rooms', icon: '▣', detail: 'See your people face to face.' },
   { label: 'Watch parties', icon: '▷', detail: 'Gather around supported video sources.' },
   { label: 'Events', icon: '▦', detail: 'Plan community events and movie nights.' },
   { label: 'Dashboard', icon: '⚙', detail: 'Community settings and moderation tools.' },
@@ -77,6 +79,8 @@ function App() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastRoomSyncAt = useRef(0);
   const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);
+  const [voiceRoomType, setVoiceRoomType] = useState<'voice' | 'video'>('voice');
+  const [remoteVideoStreams, setRemoteVideoStreams] = useState<Record<string, MediaStream>>({});
   const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');
   const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);
   const [voiceMuted, setVoiceMuted] = useState(false);
@@ -86,6 +90,7 @@ function App() {
   const voiceStreamRef = useRef<MediaStream | null>(null);
   const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const voiceSignalCursor = useRef(0);
   const pendingVoiceIce = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
@@ -318,6 +323,7 @@ function App() {
     const audio = voiceAudioRef.current.get(userId);
     if (audio) { audio.pause(); audio.srcObject = null; audio.remove(); }
     voiceAudioRef.current.delete(userId);
+    setRemoteVideoStreams((current) => { const next = { ...current }; delete next[userId]; return next; });
   }
 
   async function connectVoicePeer(code: string, participant: VoiceParticipant, initiate: boolean) {
@@ -329,6 +335,8 @@ function App() {
       if (event.candidate) void sendVoiceSignal(code, participant.user_id, 'ice', event.candidate.toJSON()).catch((error) => setVoiceError(error instanceof Error ? error.message : 'Voice signal failed.'));
     };
     peer.ontrack = (event) => {
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      if (event.track.kind === 'video') setRemoteVideoStreams((current) => ({ ...current, [participant.user_id]: stream }));
       let audio = voiceAudioRef.current.get(participant.user_id);
       if (!audio) {
         audio = new Audio();
@@ -336,7 +344,7 @@ function App() {
         audio.setAttribute('playsinline', 'true');
         voiceAudioRef.current.set(participant.user_id, audio);
       }
-      audio.srcObject = event.streams[0] || new MediaStream([event.track]);
+      audio.srcObject = stream;
       void audio.play().catch(() => setVoiceStatus('Tap the page once to allow incoming audio.'));
     };
     peer.onconnectionstatechange = () => {
@@ -354,10 +362,10 @@ function App() {
     setVoiceError(''); setVoiceStatus('Requesting microphone access…'); setVoiceConnecting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-      const response = await fetch('/api/voice/rooms', { method: 'POST', credentials: 'include' });
+      const response = await fetch('/api/voice/rooms', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'voice' }) });
       const data = await response.json() as { room?: { code: string } };
       if (!response.ok || !data.room) throw new Error('Could not create a voice room.');
-      voiceStreamRef.current = stream;
+      voiceStreamRef.current = stream; setVoiceRoomType('voice');
       setVoiceMuted(false); setVoiceRoomCode(data.room.code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
@@ -374,14 +382,50 @@ function App() {
     setVoiceError(''); setVoiceConnecting(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
-      const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include' });
+      const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'voice' }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 6-person limit.' : 'Could not join that voice room.');
-      voiceStreamRef.current = stream; setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
+      voiceStreamRef.current = stream; setVoiceRoomType('voice'); setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
       setVoiceError(error instanceof Error ? error.message : 'Could not join voice room.'); setVoiceConnecting(false);
     }
+  }
+
+
+  async function startVideoRoom() {
+    if (!user) { setAuthOpen(true); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setVoiceError('Camera and microphone access is not available in this browser.'); return; }
+    setVoiceError(''); setVoiceStatus('Requesting camera and microphone access…'); setVoiceConnecting(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const response = await fetch('/api/voice/rooms', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'video' }) });
+      const data = await response.json() as { room?: { code: string } };
+      if (!response.ok || !data.room) throw new Error('Could not create a video room.');
+      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setVoiceRoomCode(data.room.code); setVoiceStatus('Camera and microphone connected');
+    } catch (error) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
+      setVoiceError(error instanceof Error ? error.message : 'Could not start the video room.'); setVoiceStatus('');
+    } finally { setVoiceConnecting(false); }
+  }
+
+  async function joinVideoRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user) { setAuthOpen(true); return; }
+    const code = voiceRoomInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 8) { setVoiceError('Enter the 8-character video room code.'); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setVoiceError('Camera and microphone access is not available in this browser.'); return; }
+    setVoiceError(''); setVoiceConnecting(true); setVoiceStatus('Requesting camera and microphone access…');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } } });
+      const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'video' }) });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 6-person limit.' : data.error === 'ROOM_TYPE_MISMATCH' ? 'That is a voice-only room. Ask for a video room code.' : 'Could not join that video room.');
+      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Camera and microphone connected');
+    } catch (error) {
+      voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
+      setVoiceError(error instanceof Error ? error.message : 'Could not join video room.');
+    } finally { setVoiceConnecting(false); }
   }
 
   async function leaveVoiceRoom() {
@@ -389,7 +433,7 @@ function App() {
     if (code) await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
     voicePeersRef.current.forEach((_peer, id) => closeVoicePeer(id));
     voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
-    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();
+    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceRoomType('voice'); setRemoteVideoStreams({}); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();
     const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
   }
 
@@ -707,20 +751,20 @@ function App() {
                 </>
               )}
             </section>
-          ) : active === 'Voice rooms' ? (
+          ) : (active === 'Voice rooms' || active === 'Video rooms') ? (
             <section className="voice-studio">
-              <div className="voice-hero"><div><span className="eyebrow">DIAMOND VOICE · LIVE CONVERSATIONS</span><h2>Make it a<br/><em>real conversation.</em></h2><p>Start a private room, invite friends with a short code, and talk live. Rooms support up to six people.</p></div><img src="/diamond.gif" alt=""/></div>
-              {!user ? <div className="empty-state"><div className="empty-icon">◉</div><h2>Sign in to use voice rooms.</h2><p>Your microphone is only requested when you choose to join a room.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : !voiceRoomCode ? <div className="voice-entry-grid">
-                <section className="music-panel"><span className="eyebrow">HOST A ROOM</span><h3>Start a voice room</h3><p className="chat-muted">Create a room and share its invite code with your people.</p><button className="primary-button" onClick={() => void startVoiceRoom()} disabled={voiceConnecting}>{voiceConnecting ? 'Connecting microphone…' : '◉ Start voice room'}</button></section>
-                <section className="music-panel"><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><form className="music-playlist-form" onSubmit={(event) => void joinVoiceRoom(event)}><input value={voiceRoomInput} onChange={(event) => setVoiceRoomInput(event.target.value.toUpperCase())} maxLength={8} placeholder="8-character code" required/><button className="chat-back-button" type="submit" disabled={voiceConnecting}>Join</button></form><p className="chat-muted">Room codes are private. You need an invitation from the host.</p></section>
+              <div className="voice-hero"><div><span className="eyebrow">{active === 'Video rooms' ? 'DIAMOND VIDEO · FACE-TO-FACE' : 'DIAMOND VOICE · LIVE CONVERSATIONS'}</span><h2>{active === 'Video rooms' ? <>See your people.<br/><em>Feel together.</em></> : <>Make it a<br/><em>real conversation.</em></>}</h2><p>{active === 'Video rooms' ? 'Start a private video room, share the code, and meet face to face. Camera and microphone access begin only when you join.' : 'Start a private room, invite friends with a short code, and talk live. Rooms support up to six people.'}</p></div><img src="/diamond.gif" alt=""/></div>
+              {!user ? <div className="empty-state"><div className="empty-icon">◉</div><h2>Sign in to use {active === 'Video rooms' ? 'video' : 'voice'} rooms.</h2><p>Your microphone is only requested when you choose to join a room.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : !voiceRoomCode ? <div className="voice-entry-grid">
+                <section className="music-panel"><span className="eyebrow">HOST A ROOM</span><h3>Start a {active === 'Video rooms' ? 'video' : 'voice'} room</h3><p className="chat-muted">Create a private room and share its invite code with your people.</p><button className="primary-button" onClick={() => void (active === 'Video rooms' ? startVideoRoom() : startVoiceRoom())} disabled={voiceConnecting}>{voiceConnecting ? 'Connecting…' : active === 'Video rooms' ? '▣ Start video room' : '◉ Start voice room'}</button></section>
+                <section className="music-panel"><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><form className="music-playlist-form" onSubmit={(event) => void (active === 'Video rooms' ? joinVideoRoom(event) : joinVoiceRoom(event))}><input value={voiceRoomInput} onChange={(event) => setVoiceRoomInput(event.target.value.toUpperCase())} maxLength={8} placeholder="8-character code" required/><button className="chat-back-button" type="submit" disabled={voiceConnecting}>Join</button></form><p className="chat-muted">Room codes are private. You need an invitation from the host.</p></section>
               </div> : <section className="voice-live-panel">
-                <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>Diamond Voice</h3><p>{voiceParticipants.length} of 6 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
-                <div className="voice-participants">{voiceParticipants.map((person) => <div className="voice-participant" key={person.user_id}><div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div><strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : 'Your microphone') : 'In the room'}</small></div>)}</div>
+                <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>{voiceRoomType === 'video' ? 'Diamond Video' : 'Diamond Voice'}</h3><p>{voiceParticipants.length} of 6 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
+                <div className={voiceRoomType === 'video' ? 'voice-participants video-participants' : 'voice-participants'}>{voiceParticipants.map((person) => <div className={voiceRoomType === 'video' ? 'voice-participant video-participant' : 'voice-participant'} key={person.user_id}>{voiceRoomType === 'video' ? (person.user_id === user.id ? <video className="video-tile" autoPlay muted playsInline ref={(element) => { if (element && voiceStreamRef.current) element.srcObject = voiceStreamRef.current; }} /> : remoteVideoStreams[person.user_id] ? <video className="video-tile" autoPlay playsInline ref={(element) => { if (element && element.srcObject !== remoteVideoStreams[person.user_id]) element.srcObject = remoteVideoStreams[person.user_id]; }} /> : <div className="video-tile video-placeholder">{person.name.slice(0,1).toUpperCase()}</div>) : <div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div>}<strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : voiceRoomType === 'video' ? 'Your camera & mic' : 'Your microphone') : 'In the room'}</small></div>)}</div>
                 <div className="voice-controls"><button className={voiceMuted ? 'voice-control muted' : 'voice-control'} onClick={toggleVoiceMute} aria-pressed={voiceMuted}>{voiceMuted ? '♩ Unmute' : '♩ Mute microphone'}</button><button className="voice-control leave" onClick={() => void leaveVoiceRoom()}>Leave room</button></div>
                 <p className="chat-muted">{voiceStatus || 'Connecting your audio…'}</p>
               </section>}
               {voiceError && <p className="community-error" role="alert">{voiceError}</p>}
-              <p className="music-note-disclaimer">Voice uses your device microphone only after you grant permission. A peer-to-peer connection is attempted; network restrictions may prevent some participants from connecting.</p>
+              <p className="music-note-disclaimer">{voiceRoomType === 'video' ? 'Video uses your camera and microphone only after you grant permission. Camera preview and remote video appear while connected. Peer-to-peer networking may be blocked on some networks.' : 'Voice uses your device microphone only after you grant permission. A peer-to-peer connection is attempted; network restrictions may prevent some participants from connecting.'}</p>
             </section>
           ) : active === 'Music' ? (
             <section className="music-studio">
