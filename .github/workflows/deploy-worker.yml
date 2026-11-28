@@ -34,12 +34,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           D1_DATABASE_ID: ${{ vars.DIAMOND_BOT_D1_DATABASE_ID }}
           APP_ORIGIN: ${{ vars.DIAMOND_BOT_APP_ORIGIN }}
+          DISCORD_PUBLIC_KEY: ${{ vars.DISCORD_PUBLIC_KEY }}
+          BETTER_AUTH_SECRET: ${{ secrets.DIAMOND_BOT_BETTER_AUTH_SECRET }}
         run: |
           set -euo pipefail
           test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "Missing GitHub variable CLOUDFLARE_ACCOUNT_ID"; exit 1; }
           test -n "$CLOUDFLARE_API_TOKEN" || { echo "Missing GitHub secret CLOUDFLARE_API_TOKEN"; exit 1; }
           test -n "$D1_DATABASE_ID" || { echo "Missing GitHub variable DIAMOND_BOT_D1_DATABASE_ID"; exit 1; }
           test -n "$APP_ORIGIN" || { echo "Missing GitHub variable DIAMOND_BOT_APP_ORIGIN"; exit 1; }
+          test -n "$BETTER_AUTH_SECRET" || { echo "Missing GitHub secret DIAMOND_BOT_BETTER_AUTH_SECRET"; exit 1; }
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from 'node:fs';
           const path = 'worker/wrangler.toml';
@@ -53,8 +56,6 @@ jobs:
           if (process.env.DISCORD_PUBLIC_KEY) config += '\n[vars]\nDISCORD_PUBLIC_KEY = "' + process.env.DISCORD_PUBLIC_KEY + '"\n';
           writeFileSync(path, config);
           NODE
-        env:
-          DISCORD_PUBLIC_KEY: ${{ vars.DISCORD_PUBLIC_KEY }}
 
       - name: Apply reviewed migrations to the production D1 database
         env:
@@ -68,7 +69,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
           BETTER_AUTH_SECRET: ${{ secrets.DIAMOND_BOT_BETTER_AUTH_SECRET }}
         run: |
-          test -n "$BETTER_AUTH_SECRET" || { echo "Missing GitHub secret DIAMOND_BOT_BETTER_AUTH_SECRET"; exit 1; }
           printf '%s' "$BETTER_AUTH_SECRET" | npx wrangler secret put BETTER_AUTH_SECRET --config worker/wrangler.toml
 
       - name: Deploy Diamond Bot API Worker
