@@ -280,7 +280,7 @@ export default {
         env.DB.prepare('INSERT INTO voice_rooms (id, code, owner_user_id, room_type) VALUES (?, ?, ?, ?)').bind(id, code, session.user.id, roomType),
         env.DB.prepare('INSERT INTO voice_room_members (room_id, user_id) VALUES (?, ?)').bind(id, session.user.id),
       ]);
-      return Response.json({ room: { id, code, owner_user_id: session.user.id } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+      return Response.json({ room: { id, code, owner_user_id: session.user.id, room_type: roomType } }, { status: 201, headers: { 'cache-control': 'no-store' } });
     }
 
     const voiceRoomJoinMatch = url.pathname.match(/^\/api\/voice\/rooms\/([A-Za-z0-9]+)\/join$/);
