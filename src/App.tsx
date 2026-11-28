@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { authClient } from './lib/auth-client';
+import { AuthDialog } from './components/AuthDialog';
+import './auth.css';
 
 type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Watch parties' | 'Events' | 'Dashboard';
 
@@ -14,13 +17,16 @@ const sections: { label: Section; icon: string; detail: string }[] = [
 
 function App() {
   const [active, setActive] = useState<Section>('Overview');
+  const [authOpen, setAuthOpen] = useState(false);
+  const { data: sessionData, isPending: sessionPending } = authClient.useSession();
+  const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#home" aria-label="Diamond Bot home">
-          <span className="brand-mark">◆</span>
+          <img className="brand-mark-image" src="/diamond.gif" alt="" />
           <span><strong>DIAMOND</strong><small>BOT PLATFORM</small></span>
         </a>
         <div className="workspace-label">YOUR WORKSPACE</div>
@@ -34,16 +40,20 @@ function App() {
             </button>
           ))}
         </nav>
-        <div className="sidebar-bottom"><div className="profile-avatar">G</div><div className="profile-copy"><strong>Guest preview</strong><small>Platform preview</small></div><button className="icon-button" aria-label="Profile settings">···</button></div>
+        <div className="sidebar-bottom">
+          <img className="profile-avatar-image" src={user?.image || '/diamond.gif'} alt="" />
+          <div className="profile-copy"><strong>{sessionPending ? 'Checking account…' : user?.name || 'Guest preview'}</strong><small>{user?.email || 'Sign in to your account'}</small></div>
+          {user ? <button className="icon-button" aria-label="Sign out" onClick={() => void authClient.signOut()}>↗</button> : <button className="icon-button" aria-label="Sign in" onClick={() => setAuthOpen(true)}>＋</button>}
+        </div>
       </aside>
 
       <main className="main-panel">
-        <header className="topbar"><div className="breadcrumbs"><span>Diamond Bot</span><span className="crumb-separator">/</span><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i /> Platform concept</span><button className="help-button">Help & docs</button><button className="sign-in-button">Sign in <span>↗</span></button></div></header>
+        <header className="topbar"><div className="breadcrumbs"><span>Diamond Bot</span><span className="crumb-separator">/</span><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i /> Account foundation</span><button className="help-button">Help & docs</button>{user ? <button className="sign-in-button" onClick={() => void authClient.signOut()}>Sign out <span>↗</span></button> : <button className="sign-in-button" onClick={() => setAuthOpen(true)}>Sign in <span>↗</span></button>}</div></header>
         <section className="page-content">
-          <div className="welcome-row"><div><div className="eyebrow">THE COMMUNITY PLATFORM</div><h1>{active === 'Overview' ? 'Your people. Your space.' : active}</h1><p>{current.detail}</p></div><div className="welcome-gem">◆</div></div>
+          <div className="welcome-row"><div><div className="eyebrow">THE COMMUNITY PLATFORM</div><h1>{active === 'Overview' ? 'Your people. Your space.' : active}</h1><p>{current.detail}</p></div><img className="welcome-gem-image" src="/diamond.gif" alt="Animated Diamond Bot diamond" /></div>
           {active === 'Overview' ? (
             <>
-              <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">WELCOME TO DIAMOND BOT</div><h2>Everything your community needs.<br /><em>All connected.</em></h2><p>Bring conversations, shared listening, watch parties, events, and community tools into one beautiful home.</p><div className="hero-actions"><button className="primary-button" onClick={() => setActive('Communities')}>Explore communities <span>→</span></button><button className="text-button" onClick={() => setActive('Dashboard')}>Explore the platform</button></div></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><div className="diamond-art">◆</div><div className="orbit orbit-one"/><div className="orbit orbit-two"/></div></section>
+              <section className="hero-card"><div className="hero-copy"><div className="hero-kicker">WELCOME TO DIAMOND BOT</div><h2>Everything your community needs.<br /><em>All connected.</em></h2><p>Bring conversations, shared listening, watch parties, events, and community tools into one beautiful home.</p><div className="hero-actions"><button className="primary-button" onClick={() => setActive('Communities')}>Explore communities <span>→</span></button><button className="text-button" onClick={() => setAuthOpen(true)}>Create your account</button></div></div><div className="hero-art"><div className="orb orb-one"/><div className="orb orb-two"/><img className="diamond-art-image" src="/diamond.gif" alt="" /><div className="orbit orbit-one"/><div className="orbit orbit-two"/></div></section>
               <div className="section-heading"><div><h3>One platform, many possibilities</h3><p>Start with the essentials. Grow at your own pace.</p></div><span className="section-note">YOUR COMMUNITY HUB</span></div>
               <div className="feature-grid">
                 <button className="feature-card" onClick={() => setActive('Messages')}><span className="feature-icon blue">▤</span><strong>Community chat</strong><span>Channels, conversations, and member presence.</span><b>Explore chat <i>↗</i></b></button>
@@ -56,9 +66,10 @@ function App() {
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
           )}
-          <footer className="page-footer"><span>◆ DIAMOND BOT</span><span>Independent community platform · Early build</span></footer>
+          <footer className="page-footer"><span>DIAMOND BOT</span><span>Independent community platform · Account foundation</span></footer>
         </section>
       </main>
+      {authOpen && <AuthDialog onClose={() => setAuthOpen(false)} />}
     </div>
   );
 }
