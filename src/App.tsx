@@ -86,9 +86,9 @@ function App() {
     setMessageSending(true); setChatError('');
     try {
       const response = await fetch(`/api/channels/${encodeURIComponent(selectedChannelId)}/messages`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body }) });
-      const data = await response.json() as { message?: Message; message?: string; error?: string };
-      if (!response.ok || !data.message || typeof data.message === 'string') throw new Error(typeof data.message === 'string' ? data.message : 'Could not send message.');
-      setMessages((existing) => [...existing, data.message as Message]); setMessageDraft('');
+      const data = await response.json() as { message?: Message; error?: string; detail?: string };
+      if (!response.ok || !data.message) throw new Error(data.detail || data.error || 'Could not send message.');
+      setMessages((existing) => [...existing, data.message!]); setMessageDraft('');
     } catch (error) { setChatError(error instanceof Error ? error.message : 'Could not send message.'); }
     finally { setMessageSending(false); }
   }
