@@ -8,7 +8,7 @@ CREATE INDEX IF NOT EXISTS voice_rooms_owner_idx ON voice_rooms(owner_user_id);
 CREATE TABLE IF NOT EXISTS voice_room_members (
   room_id TEXT NOT NULL REFERENCES voice_rooms(id) ON DELETE CASCADE,
   user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
-  joined_at TEXT NOT NULL DEFAULT (datetime('now')),
+  joined_at TEXT NOT NULL DEFAULT (datetime('now')),\n  last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (room_id, user_id)
 );
 CREATE INDEX IF NOT EXISTS voice_room_members_user_idx ON voice_room_members(user_id);
