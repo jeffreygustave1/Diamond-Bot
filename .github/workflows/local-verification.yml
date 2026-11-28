@@ -35,7 +35,7 @@ jobs:
           import { appendFileSync, writeFileSync } from 'node:fs';
           const { publicKey, privateKey } = generateKeyPairSync('ed25519');
           const rawPublicKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
-          appendFileSync('worker/.dev.vars', 'DISCORD_PUBLIC_KEY=' + rawPublicKey + '\\n');
+          appendFileSync('worker/.dev.vars', 'DISCORD_PUBLIC_KEY=' + rawPublicKey + '\n');
           writeFileSync('/tmp/discord-test-private.pem', privateKey.export({ type: 'pkcs8', format: 'pem' }));
           NODE
 
