@@ -131,7 +131,7 @@ export default {
       const actor = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first<{ role: string }>();
       if (!actor) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
       if (!['owner', 'admin', 'moderator'].includes(actor.role)) return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
-      const result = await env.DB.prepare('SELECT id, token, created_by, expires_at, created_at FROM community_invites WHERE community_id = ? ORDER BY created_at DESC').bind(communityId).all();
+      const result = await env.DB.prepare('SELECT id, token, created_by, expires_at, created_at FROM community_invites WHERE community_id = ? AND expires_at > datetime('now') ORDER BY created_at DESC').bind(communityId).all();
       return Response.json({ invites: result.results }, { headers: { 'cache-control': 'no-store' } });
     }
     const inviteRevokeMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/invites\/([^/]+)$/);
