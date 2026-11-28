@@ -6,6 +6,8 @@ import './auth.css';
 type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Watch parties' | 'Events' | 'Dashboard';
 
 type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
+type Channel = { id: string; community_id: string; name: string; description: string; channel_type: string; position: number };
+type Message = { id: string; channel_id: string; author_id: string; author_name: string; author_image?: string | null; body: string; created_at: string };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -26,6 +28,14 @@ function App() {
   const [communityDescription, setCommunityDescription] = useState('');
   const [communityError, setCommunityError] = useState('');
   const [communitySaving, setCommunitySaving] = useState(false);
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null);
+  const [channels, setChannels] = useState<Channel[]>([]);
+  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [messageDraft, setMessageDraft] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [chatError, setChatError] = useState('');
+  const [messageSending, setMessageSending] = useState(false);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -45,6 +55,43 @@ function App() {
     return () => { cancelled = true; };
   }, [active, user?.id]);
 
+  useEffect(() => {
+    if (!user || !selectedCommunityId) { setChannels([]); setSelectedChannelId(null); return; }
+    let cancelled = false;
+    setChatLoading(true); setChatError('');
+    fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/channels`, { credentials: 'include' })
+      .then(async (response) => { if (!response.ok) throw new Error('Could not load channels.'); return response.json() as Promise<{ channels: Channel[] }>; })
+      .then((data) => { if (!cancelled) { setChannels(data.channels); setSelectedChannelId(data.channels[0]?.id ?? null); } })
+      .catch((error: unknown) => { if (!cancelled) setChatError(error instanceof Error ? error.message : 'Could not load channels.'); })
+      .finally(() => { if (!cancelled) setChatLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedCommunityId, user?.id]);
+
+  useEffect(() => {
+    if (!selectedChannelId || !user) { setMessages([]); return; }
+    let cancelled = false;
+    setChatLoading(true); setChatError('');
+    fetch(`/api/channels/${encodeURIComponent(selectedChannelId)}/messages`, { credentials: 'include' })
+      .then(async (response) => { if (!response.ok) throw new Error('Could not load messages.'); return response.json() as Promise<{ messages: Message[] }>; })
+      .then((data) => { if (!cancelled) setMessages(data.messages); })
+      .catch((error: unknown) => { if (!cancelled) setChatError(error instanceof Error ? error.message : 'Could not load messages.'); })
+      .finally(() => { if (!cancelled) setChatLoading(false); });
+    return () => { cancelled = true; };
+  }, [selectedChannelId, user?.id]);
+
+  async function sendMessage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const body = messageDraft.trim();
+    if (!body || !selectedChannelId) return;
+    setMessageSending(true); setChatError('');
+    try {
+      const response = await fetch(`/api/channels/${encodeURIComponent(selectedChannelId)}/messages`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body }) });
+      const data = await response.json() as { message?: Message; message?: string; error?: string };
+      if (!response.ok || !data.message || typeof data.message === 'string') throw new Error(typeof data.message === 'string' ? data.message : 'Could not send message.');
+      setMessages((existing) => [...existing, data.message as Message]); setMessageDraft('');
+    } catch (error) { setChatError(error instanceof Error ? error.message : 'Could not send message.'); }
+    finally { setMessageSending(false); }
+  }
   async function createCommunity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setCommunityError('');
@@ -121,10 +168,26 @@ function App() {
                     {communityError && <p className="community-error" role="alert">{communityError}</p>}
                     <button className="primary-button" type="submit" disabled={communitySaving || communityName.trim().length < 2}>{communitySaving ? 'Creating…' : 'Create community'} <span>→</span></button>
                   </form>
-                  <div className="section-heading community-list-heading"><div><h3>Your communities</h3><p>Spaces you own or have joined.</p></div><span className="section-note">{communities.length} {communities.length === 1 ? 'COMMUNITY' : 'COMMUNITIES'}</span></div>
-                  {communitiesLoading ? <div className="community-empty">Loading your communities…</div> : communities.length ? (
-                    <div className="community-grid">{communities.map((community) => <article className="community-card" key={community.id}><div className="community-card-mark">{community.name.slice(0, 1).toUpperCase()}</div><div className="community-card-copy"><h3>{community.name}</h3><p>{community.description || 'A new space for your people.'}</p></div><span className="community-role">{community.role}</span><div className="community-card-footer"><span>#{community.slug}</span><span>◇ Diamond Bot</span></div></article>)}</div>
-                  ) : <div className="community-empty">No communities yet. Create your first one above.</div>}
+                  {selectedCommunityId ? (
+                    <section className="chat-workspace">
+                      <div className="chat-workspace-head"><button className="chat-back-button" onClick={() => { setSelectedCommunityId(null); setSelectedChannelId(null); }}>← Your communities</button><div><h2>{communities.find((item) => item.id === selectedCommunityId)?.name}</h2><p>Community conversation space</p></div></div>
+                      <div className="chat-layout">
+                        <aside className="channel-rail"><div className="channel-rail-title">CHANNELS</div>{channels.map((channel) => <button key={channel.id} className={`channel-choice ${selectedChannelId === channel.id ? 'selected' : ''}`} onClick={() => setSelectedChannelId(channel.id)}># {channel.name}</button>)}{!channels.length && !chatLoading && <p className="chat-muted">No channels yet.</p>}</aside>
+                        <section className="message-panel"><div className="message-panel-head"><strong># {channels.find((item) => item.id === selectedChannelId)?.name || 'general'}</strong><span>Community chat</span></div>
+                          <div className="message-list">{chatLoading ? <div className="chat-muted">Loading conversation…</div> : messages.length ? messages.map((message) => <article className="message-row" key={message.id}><img src={message.author_image || '/diamond.gif'} alt=""/><div><div className="message-meta"><strong>{message.author_name}</strong><time>{new Date(message.created_at).toLocaleString()}</time></div><p>{message.body}</p></div></article>) : <div className="chat-empty"><span>✧</span><strong>It's quiet in here.</strong><p>Send the first message to get the conversation started.</p></div>}</div>
+                          {chatError && <p className="community-error chat-error" role="alert">{chatError}</p>}
+                          <form className="message-composer" onSubmit={(event) => void sendMessage(event)}><input value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} maxLength={10000} placeholder={`Message #${channels.find((item) => item.id === selectedChannelId)?.name || 'general'}`} disabled={!selectedChannelId || messageSending}/><button type="submit" disabled={!messageDraft.trim() || !selectedChannelId || messageSending}>{messageSending ? 'Sending…' : 'Send'} <span>↑</span></button></form>
+                        </section>
+                      </div>
+                    </section>
+                  ) : (
+                    <>
+                      <div className="section-heading community-list-heading"><div><h3>Your communities</h3><p>Spaces you own or have joined. Select one to open its channels.</p></div><span className="section-note">{communities.length} {communities.length === 1 ? 'COMMUNITY' : 'COMMUNITIES'}</span></div>
+                      {communitiesLoading ? <div className="community-empty">Loading your communities…</div> : communities.length ? (
+                        <div className="community-grid">{communities.map((community) => <button className="community-card community-card-button" key={community.id} onClick={() => setSelectedCommunityId(community.id)}><div className="community-card-mark">{community.name.slice(0, 1).toUpperCase()}</div><div className="community-card-copy"><h3>{community.name}</h3><p>{community.description || 'A new space for your people.'}</p></div><span className="community-role">{community.role}</span><div className="community-card-footer"><span>#{community.slug}</span><span>Open community →</span></div></button>)}</div>
+                      ) : <div className="community-empty">No communities yet. Create your first one above.</div>}
+                    </>
+                  )}
                 </>
               )}
             </section>
