@@ -109,7 +109,29 @@ jobs:
             --cookie "$jar" "$base/api/communities")
           test "$communities_code" = "200" || { cat /tmp/communities.json; exit 1; }
           jq -e '.communities | length == 1 and .[0].name == "CI Test Community" and .[0].role == "owner"' /tmp/communities.json
-          echo "Account auth and community create/list tests passed."
+
+          community_id=$(jq -r '.community.id' /tmp/community.json)
+          channels_code=$(curl --silent --show-error --output /tmp/channels.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/communities/$community_id/channels")
+          test "$channels_code" = "200" || { cat /tmp/channels.json; exit 1; }
+          jq -e '.channels | length == 1 and .[0].name == "general"' /tmp/channels.json
+
+          channel_id=$(jq -r '.channels[0].id' /tmp/channels.json)
+          message_code=$(curl --silent --show-error --output /tmp/message.json --write-out '%{http_code}' \
+            --cookie "$jar" \
+            -H 'content-type: application/json' \
+            -H 'origin: http://localhost:5173' \
+            -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/channels/$channel_id/messages" \
+            --data '{"body":"Hello from the Diamond Bot CI test."}')
+          test "$message_code" = "201" || { cat /tmp/message.json; exit 1; }
+          jq -e '.message.id and .message.body == "Hello from the Diamond Bot CI test."' /tmp/message.json
+
+          messages_code=$(curl --silent --show-error --output /tmp/messages.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/channels/$channel_id/messages")
+          test "$messages_code" = "200" || { cat /tmp/messages.json; exit 1; }
+          jq -e '.messages | length == 1 and .[0].body == "Hello from the Diamond Bot CI test."' /tmp/messages.json
+          echo "Auth, community, channel and message tests passed."
 
       - name: Show Worker logs on failure
         if: failure()
