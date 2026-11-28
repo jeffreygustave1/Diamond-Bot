@@ -83,7 +83,7 @@ export default {
       await env.DB.prepare(
         "INSERT INTO community_invites (id, token, community_id, created_by, expires_at) VALUES (?, ?, ?, ?, datetime('now', '+7 days'))",
       ).bind(id, token, communityId, session.user.id).run();
-      return Response.json({ invite: { token, url: new URL('/invite/' + token, request.url).toString(), expires_in_days: 7 } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+      return Response.json({ invite: { token, url: '/invite/' + token, expires_in_days: 7 } }, { status: 201, headers: { 'cache-control': 'no-store' } });
     }
 
     const communityChannelsMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/channels$/);
