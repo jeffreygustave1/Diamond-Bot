@@ -4,8 +4,30 @@ interface Env {
   DB: D1Database;
   BETTER_AUTH_SECRET: string;
   APP_ORIGIN: string;
+  DISCORD_PUBLIC_KEY?: string;
 }
 
+function hexToBytes(value: string): Uint8Array | null {
+  if (!/^[0-9a-f]{128}$/i.test(value)) return null;
+  const bytes = new Uint8Array(value.length / 2);
+  for (let index = 0; index < bytes.length; index += 1) bytes[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
+  return bytes;
+}
+async function verifyDiscordRequest(request: Request, body: string, publicKeyHex: string): Promise<boolean> {
+  const signature = hexToBytes(request.headers.get('X-Signature-Ed25519') ?? '');
+  const timestamp = request.headers.get('X-Signature-Timestamp') ?? '';
+  if (!signature || !/^\\d{1,16}$/.test(timestamp)) return false;
+  const seconds = Number(timestamp);
+  if (!Number.isSafeInteger(seconds) || Math.abs(Date.now() / 1000 - seconds) > 300 || !/^[0-9a-f]{64}$/i.test(publicKeyHex)) return false;
+  try {
+    const keyBytes = Uint8Array.from(publicKeyHex.match(/.{2}/g)!, (part) => Number.parseInt(part, 16));
+    const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, signature, new TextEncoder().encode(timestamp + body));
+  } catch { return false; }
+}
+function discordEphemeral(content: string): Response {
+  return Response.json({ type: 4, data: { content, flags: 64, allowed_mentions: { parse: [] } } }, { headers: { 'cache-control': 'no-store' } });
+}
 function createAuth(env: Env) {
   return betterAuth({
     database: env.DB,
@@ -35,6 +57,21 @@ export default {
       });
     }
 
+    if (url.pathname === '/api/discord/interactions') {
+      if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+      if (!env.DISCORD_PUBLIC_KEY) return Response.json({ error: 'DISCORD_NOT_CONFIGURED' }, { status: 503 });
+      const rawBody = await request.text();
+      if (!await verifyDiscordRequest(request, rawBody, env.DISCORD_PUBLIC_KEY)) return new Response('Invalid request signature', { status: 401 });
+      let interaction: { type?: number; data?: { name?: string; options?: Array<{ name?: string; type?: number }> } };
+      try { interaction = JSON.parse(rawBody) as typeof interaction; } catch { return new Response('Invalid JSON', { status: 400 }); }
+      if (interaction.type === 1) return Response.json({ type: 1 }, { headers: { 'cache-control': 'no-store' } });
+      if (interaction.type !== 2 || interaction.data?.name !== 'diamond') return discordEphemeral('Unknown Diamond Bot command. Try /diamond help.');
+      const subcommand = interaction.data.options?.find((option) => option.type === 1)?.name ?? 'help';
+      const website = env.APP_ORIGIN.replace(/\\/$/, '');
+      if (subcommand === 'status') return discordEphemeral('💎 Diamond Bot Discord connection is responding.\\nWebsite: ' + website);
+      if (subcommand === 'website') return discordEphemeral('Open Diamond Bot: ' + website);
+      return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\\n'));
+    }
     const auth = createAuth(env);
     if (url.pathname.startsWith('/api/auth/')) {
       return auth.handler(request);
