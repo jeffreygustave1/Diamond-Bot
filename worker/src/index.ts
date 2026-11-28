@@ -266,6 +266,96 @@ export default {
       return Response.json({ revoked: true });
     }
 
+    const createVoiceRoomPath = url.pathname === '/api/voice/rooms';
+    if (createVoiceRoomPath && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const id = crypto.randomUUID();
+      const code = crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO voice_rooms (id, code, owner_user_id) VALUES (?, ?, ?)').bind(id, code, session.user.id),
+        env.DB.prepare('INSERT INTO voice_room_members (room_id, user_id) VALUES (?, ?)').bind(id, session.user.id),
+      ]);
+      return Response.json({ room: { id, code, owner_user_id: session.user.id } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const voiceRoomJoinMatch = url.pathname.match(/^\/api\/voice\/rooms\/([A-Za-z0-9]+)\/join$/);
+    if (voiceRoomJoinMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const room = await env.DB.prepare('SELECT id FROM voice_rooms WHERE code = ?').bind(voiceRoomJoinMatch[1].toUpperCase()).first<{ id: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      const count = await env.DB.prepare('SELECT COUNT(*) AS count FROM voice_room_members WHERE room_id = ?').bind(room.id).first<{ count: number }>();
+      const already = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
+      if (!already && (count?.count ?? 0) >= 8) return Response.json({ error: 'ROOM_FULL' }, { status: 409 });
+      await env.DB.prepare('INSERT OR IGNORE INTO voice_room_members (room_id, user_id) VALUES (?, ?)').bind(room.id, session.user.id).run();
+      return Response.json({ joined: true });
+    }
+
+    const voiceRoomLeaveMatch = url.pathname.match(/^\/api\/voice\/rooms\/([A-Za-z0-9]+)\/leave$/);
+    if (voiceRoomLeaveMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const room = await env.DB.prepare('SELECT id, owner_user_id FROM voice_rooms WHERE code = ?').bind(voiceRoomLeaveMatch[1].toUpperCase()).first<{ id: string; owner_user_id: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id),
+        env.DB.prepare('DELETE FROM voice_signals WHERE room_id = ? AND (sender_user_id = ? OR recipient_user_id = ?)').bind(room.id, session.user.id, session.user.id),
+      ]);
+      const remaining = await env.DB.prepare('SELECT COUNT(*) AS count FROM voice_room_members WHERE room_id = ?').bind(room.id).first<{ count: number }>();
+      if ((remaining?.count ?? 0) === 0) await env.DB.prepare('DELETE FROM voice_rooms WHERE id = ?').bind(room.id).run();
+      return Response.json({ left: true });
+    }
+
+    const voiceRoomSignalsMatch = url.pathname.match(/^\/api\/voice\/rooms\/([A-Za-z0-9]+)\/signals$/);
+    if (voiceRoomSignalsMatch && (request.method === 'GET' || request.method === 'POST')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const room = await env.DB.prepare('SELECT id FROM voice_rooms WHERE code = ?').bind(voiceRoomSignalsMatch[1].toUpperCase()).first<{ id: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      const member = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
+      if (!member) return Response.json({ error: 'ROOM_ACCESS_REQUIRED' }, { status: 403 });
+      if (request.method === 'GET') {
+        const after = Math.max(0, Number(url.searchParams.get('after') || 0));
+        const result = await env.DB.prepare(
+          'SELECT id, sender_user_id, signal_type, payload FROM voice_signals WHERE room_id = ? AND recipient_user_id = ? AND id > ? ORDER BY id LIMIT 100',
+        ).bind(room.id, session.user.id, Number.isFinite(after) ? after : 0).all();
+        const signals = result.results.map((row) => ({ ...row, payload: JSON.parse(String(row.payload)) }));
+        const cursor = signals.length ? Number(signals[signals.length - 1].id) : after;
+        return Response.json({ signals, cursor }, { headers: { 'cache-control': 'no-store' } });
+      }
+      let payload: { to_user_id?: unknown; type?: unknown; payload?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const toUserId = typeof payload.to_user_id === 'string' ? payload.to_user_id : '';
+      const type = payload.type;
+      const signalPayload = payload.payload;
+      const encoded = JSON.stringify(signalPayload);
+      if (!toUserId || toUserId === session.user.id || !['offer', 'answer', 'ice'].includes(String(type)) || !encoded || encoded.length > 16000) {
+        return Response.json({ error: 'INVALID_SIGNAL' }, { status: 400 });
+      }
+      const recipient = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, toUserId).first();
+      if (!recipient) return Response.json({ error: 'RECIPIENT_NOT_IN_ROOM' }, { status: 404 });
+      const inserted = await env.DB.prepare(
+        'INSERT INTO voice_signals (room_id, sender_user_id, recipient_user_id, signal_type, payload) VALUES (?, ?, ?, ?, ?)',
+      ).bind(room.id, session.user.id, toUserId, type, encoded).run();
+      return Response.json({ sent: true, id: inserted.meta.last_row_id }, { status: 201 });
+    }
+
+    const voiceRoomMatch = url.pathname.match(/^\/api\/voice\/rooms\/([A-Za-z0-9]+)$/);
+    if (voiceRoomMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const code = voiceRoomMatch[1].toUpperCase();
+      const room = await env.DB.prepare('SELECT id, code, owner_user_id, created_at FROM voice_rooms WHERE code = ?').bind(code).first<{ id: string; code: string; owner_user_id: string; created_at: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      const member = await env.DB.prepare('SELECT 1 AS ok FROM voice_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
+      if (!member) return Response.json({ error: 'ROOM_ACCESS_REQUIRED' }, { status: 403 });
+      const result = await env.DB.prepare(
+        'SELECT m.user_id, u.name, u.image, m.joined_at FROM voice_room_members m INNER JOIN user u ON u.id = m.user_id WHERE m.room_id = ? ORDER BY m.joined_at',
+      ).bind(room.id).all();
+      return Response.json({ room, participants: result.results }, { headers: { 'cache-control': 'no-store' } });
+    }
+
     const communityChannelsMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/channels$/);
     if (communityChannelsMatch && request.method === 'GET') {
       const session = await auth.api.getSession({ headers: request.headers });
