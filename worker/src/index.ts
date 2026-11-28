@@ -86,6 +86,67 @@ export default {
       return Response.json({ invite: { token, url: '/invite/' + token, expires_in_days: 7 } }, { status: 201, headers: { 'cache-control': 'no-store' } });
     }
 
+    const communityMembersMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/members$/);
+    if (communityMembersMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const communityId = communityMembersMatch[1];
+      const access = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first<{ role: string }>();
+      if (!access) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      const result = await env.DB.prepare(
+        `SELECT cm.user_id, cm.role, cm.joined_at, u.name, u.image
+         FROM community_members cm INNER JOIN user u ON u.id = cm.user_id
+         WHERE cm.community_id = ? ORDER BY CASE cm.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'moderator' THEN 2 ELSE 3 END, cm.joined_at`,
+      ).bind(communityId).all();
+      return Response.json({ members: result.results }, { headers: { 'cache-control': 'no-store' } });
+    }
+    const memberActionMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/members\/([^/]+)$/);
+    if (memberActionMatch && (request.method === 'PATCH' || request.method === 'DELETE')) {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const [, communityId, targetUserId] = memberActionMatch;
+      const actor = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first<{ role: string }>();
+      const target = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, targetUserId).first<{ role: string }>();
+      if (!actor || !target) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (request.method === 'PATCH') {
+        if (actor.role !== 'owner') return Response.json({ error: 'FORBIDDEN', message: 'Only the community owner can change roles.' }, { status: 403 });
+        if (target.role === 'owner' || targetUserId === session.user.id) return Response.json({ error: 'OWNER_PROTECTED' }, { status: 400 });
+        let payload: { role?: unknown };
+        try { payload = await request.json() as { role?: unknown }; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+        if (!['admin', 'moderator', 'member'].includes(String(payload.role))) return Response.json({ error: 'INVALID_ROLE' }, { status: 400 });
+        await env.DB.prepare('UPDATE community_members SET role = ? WHERE community_id = ? AND user_id = ?').bind(payload.role, communityId, targetUserId).run();
+        return Response.json({ member: { user_id: targetUserId, role: payload.role } });
+      }
+      if (target.role === 'owner' || targetUserId === session.user.id) return Response.json({ error: 'OWNER_PROTECTED', message: 'The owner cannot be removed through member management.' }, { status: 400 });
+      if (actor.role !== 'owner' && !(actor.role === 'admin' && target.role === 'member')) return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
+      await env.DB.prepare('DELETE FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, targetUserId).run();
+      return Response.json({ removed: true });
+    }
+
+    const communityInvitesMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/invites$/);
+    if (communityInvitesMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const communityId = communityInvitesMatch[1];
+      const actor = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first<{ role: string }>();
+      if (!actor) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (!['owner', 'admin', 'moderator'].includes(actor.role)) return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
+      const result = await env.DB.prepare('SELECT id, token, created_by, expires_at, created_at FROM community_invites WHERE community_id = ? ORDER BY created_at DESC').bind(communityId).all();
+      return Response.json({ invites: result.results }, { headers: { 'cache-control': 'no-store' } });
+    }
+    const inviteRevokeMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/invites\/([^/]+)$/);
+    if (inviteRevokeMatch && request.method === 'DELETE') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const [, communityId, inviteId] = inviteRevokeMatch;
+      const actor = await env.DB.prepare('SELECT role FROM community_members WHERE community_id = ? AND user_id = ?').bind(communityId, session.user.id).first<{ role: string }>();
+      if (!actor) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      if (!['owner', 'admin'].includes(actor.role)) return Response.json({ error: 'FORBIDDEN' }, { status: 403 });
+      const result = await env.DB.prepare('DELETE FROM community_invites WHERE id = ? AND community_id = ?').bind(inviteId, communityId).run();
+      if (!result.meta.changes) return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
+      return Response.json({ revoked: true });
+    }
+
     const communityChannelsMatch = url.pathname.match(/^\/api\/communities\/([^/]+)\/channels$/);
     if (communityChannelsMatch && request.method === 'GET') {
       const session = await auth.api.getSession({ headers: request.headers });
