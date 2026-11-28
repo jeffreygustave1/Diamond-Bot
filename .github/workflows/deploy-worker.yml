@@ -54,7 +54,7 @@ jobs:
           config = config.replace('database_id = "00000000-0000-0000-0000-000000000000"', 'database_id = "' + databaseId + '"');
           const originLine = 'APP_ORIGIN = "' + origin.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
           if (process.env.DISCORD_PUBLIC_KEY && !/^[0-9a-f]{64}$/i.test(process.env.DISCORD_PUBLIC_KEY)) throw new Error('DISCORD_PUBLIC_KEY must be a 32-byte hex public key.');
-          const varsLines = originLine + (process.env.DISCORD_PUBLIC_KEY ? '\\nDISCORD_PUBLIC_KEY = "' + process.env.DISCORD_PUBLIC_KEY + '"' : '');
+          const varsLines = [originLine, ...(process.env.DISCORD_PUBLIC_KEY ? ['DISCORD_PUBLIC_KEY = "' + process.env.DISCORD_PUBLIC_KEY + '"'] : [])].join(String.fromCharCode(10));
           config = config.replace('APP_ORIGIN = "http://localhost:5173"', varsLines);
           writeFileSync(path, config);
           NODE
