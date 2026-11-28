@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { authClient } from './lib/auth-client';
 import { AuthDialog } from './components/AuthDialog';
 import './auth.css';
 
 type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Watch parties' | 'Events' | 'Dashboard';
+
+type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -18,9 +20,52 @@ const sections: { label: Section; icon: string; detail: string }[] = [
 function App() {
   const [active, setActive] = useState<Section>('Overview');
   const [authOpen, setAuthOpen] = useState(false);
+  const [communities, setCommunities] = useState<Community[]>([]);
+  const [communitiesLoading, setCommunitiesLoading] = useState(false);
+  const [communityName, setCommunityName] = useState('');
+  const [communityDescription, setCommunityDescription] = useState('');
+  const [communityError, setCommunityError] = useState('');
+  const [communitySaving, setCommunitySaving] = useState(false);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
+
+  useEffect(() => {
+    if (active !== 'Communities' || !user) return;
+    let cancelled = false;
+    setCommunitiesLoading(true);
+    fetch('/api/communities', { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(response.status === 401 ? 'Please sign in to manage communities.' : 'Could not load communities.');
+        return response.json() as Promise<{ communities: Community[] }>;
+      })
+      .then((data) => { if (!cancelled) setCommunities(data.communities); })
+      .catch((error: unknown) => { if (!cancelled) setCommunityError(error instanceof Error ? error.message : 'Could not load communities.'); })
+      .finally(() => { if (!cancelled) setCommunitiesLoading(false); });
+    return () => { cancelled = true; };
+  }, [active, user?.id]);
+
+  async function createCommunity(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCommunityError('');
+    setCommunitySaving(true);
+    try {
+      const response = await fetch('/api/communities', {
+        method: 'POST', credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: communityName, description: communityDescription }),
+      });
+      const data = await response.json() as { community?: Community; message?: string; error?: string };
+      if (!response.ok || !data.community) throw new Error(data.message || (data.error === 'UNAUTHORIZED' ? 'Please sign in first.' : 'Could not create community.'));
+      setCommunities((existing) => [data.community!, ...existing]);
+      setCommunityName('');
+      setCommunityDescription('');
+    } catch (error) {
+      setCommunityError(error instanceof Error ? error.message : 'Could not create community.');
+    } finally {
+      setCommunitySaving(false);
+    }
+  }
 
   return (
     <div className="app-shell">
@@ -63,6 +108,26 @@ function App() {
               </div>
               <div className="bottom-banner"><div><strong>Built for communities of every size.</strong><span>Your space is just getting started.</span></div><span className="banner-sparkle">✧</span></div>
             </>
+          ) : active === 'Communities' ? (
+            <section className="communities-page">
+              {!user ? (
+                <div className="empty-state"><div className="empty-icon">◇</div><div className="eyebrow">YOUR COMMUNITY SPACE</div><h2>Sign in to create your community.</h2><p>Your communities are private to your account until you invite people. Sign in or create an account to get started.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in or create account <span>→</span></button></div>
+              ) : (
+                <>
+                  <form className="community-create-card" onSubmit={(event) => void createCommunity(event)}>
+                    <div><div className="eyebrow">START SOMETHING TOGETHER</div><h2>Create a community</h2><p>Your space gets an owner role and a general channel to start chatting.</p></div>
+                    <label>Community name<input value={communityName} onChange={(event) => setCommunityName(event.target.value)} minLength={2} maxLength={60} placeholder="e.g. The Agents" required /></label>
+                    <label>Description <span className="field-optional">OPTIONAL</span><textarea value={communityDescription} onChange={(event) => setCommunityDescription(event.target.value)} maxLength={280} placeholder="What is this community about?" rows={3} /></label>
+                    {communityError && <p className="community-error" role="alert">{communityError}</p>}
+                    <button className="primary-button" type="submit" disabled={communitySaving || communityName.trim().length < 2}>{communitySaving ? 'Creating…' : 'Create community'} <span>→</span></button>
+                  </form>
+                  <div className="section-heading community-list-heading"><div><h3>Your communities</h3><p>Spaces you own or have joined.</p></div><span className="section-note">{communities.length} {communities.length === 1 ? 'COMMUNITY' : 'COMMUNITIES'}</span></div>
+                  {communitiesLoading ? <div className="community-empty">Loading your communities…</div> : communities.length ? (
+                    <div className="community-grid">{communities.map((community) => <article className="community-card" key={community.id}><div className="community-card-mark">{community.name.slice(0, 1).toUpperCase()}</div><div className="community-card-copy"><h3>{community.name}</h3><p>{community.description || 'A new space for your people.'}</p></div><span className="community-role">{community.role}</span><div className="community-card-footer"><span>#{community.slug}</span><span>◇ Diamond Bot</span></div></article>)}</div>
+                  ) : <div className="community-empty">No communities yet. Create your first one above.</div>}
+                </>
+              )}
+            </section>
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
           )}
