@@ -30,6 +30,14 @@ jobs:
       - name: Create temporary local auth secret
         run: |
           printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > worker/.dev.vars
+          node --input-type=module <<'NODE'
+          import { generateKeyPairSync } from 'node:crypto';
+          import { appendFileSync, writeFileSync } from 'node:fs';
+          const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+          const rawPublicKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+          appendFileSync('worker/.dev.vars', 'DISCORD_PUBLIC_KEY=' + rawPublicKey + '\\n');
+          writeFileSync('/tmp/discord-test-private.pem', privateKey.export({ type: 'pkcs8', format: 'pem' }));
+          NODE
 
       - name: Apply migrations to temporary local D1
         run: npm run db:migrate:local
@@ -46,6 +54,12 @@ jobs:
           done
           cat /tmp/diamond-bot-worker.log
           exit 1
+
+      - name: Test signed Discord interactions
+        env:
+          DISCORD_TEST_PRIVATE_KEY: /tmp/discord-test-private.pem
+          DISCORD_TEST_BASE_URL: http://127.0.0.1:8787
+        run: node scripts/test-discord-interactions.mjs
 
       - name: Test account creation, session, sign-out and sign-in
         env:
