@@ -10,6 +10,8 @@ type Channel = { id: string; community_id: string; name: string; description: st
 type Message = { id: string; channel_id: string; author_id: string; author_name: string; author_image?: string | null; body: string; created_at: string };
 type CommunityMember = { user_id: string; role: 'owner' | 'admin' | 'moderator' | 'member'; joined_at: string; name: string; image?: string | null };
 type CommunityInvite = { id: string; token: string; created_by: string; expires_at: string; created_at: string };
+type MusicTrack = { id: string; title: string; artist: string; audio_url: string; created_at: string };
+type MusicPlaylist = { id: string; name: string; created_at: string };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -49,6 +51,19 @@ function App() {
   const [managementError, setManagementError] = useState('');
   const [managementLoading, setManagementLoading] = useState(false);
   const [managementAction, setManagementAction] = useState('');
+  const [musicTracks, setMusicTracks] = useState<MusicTrack[]>([]);
+  const [musicPlaylists, setMusicPlaylists] = useState<MusicPlaylist[]>([]);
+  const [musicQueue, setMusicQueue] = useState<MusicTrack[]>([]);
+  const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
+  const [musicLoading, setMusicLoading] = useState(false);
+  const [musicError, setMusicError] = useState('');
+  const [trackTitle, setTrackTitle] = useState('');
+  const [trackArtist, setTrackArtist] = useState('');
+  const [trackUrl, setTrackUrl] = useState('');
+  const [playlistName, setPlaylistName] = useState('');
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [playlistTracks, setPlaylistTracks] = useState<MusicTrack[]>([]);
+  const [musicSaving, setMusicSaving] = useState(false);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -82,6 +97,40 @@ function App() {
       .finally(() => { if (!cancelled) setCommunitiesLoading(false); });
     return () => { cancelled = true; };
   }, [active, user?.id]);
+
+  useEffect(() => {
+    if (active !== 'Music' || !user) return;
+    let cancelled = false;
+    setMusicLoading(true); setMusicError('');
+    Promise.all([
+      fetch('/api/music/tracks', { credentials: 'include' }).then(async (response) => {
+        if (!response.ok) throw new Error('Could not load your music library.');
+        return response.json() as Promise<{ tracks: MusicTrack[] }>;
+      }),
+      fetch('/api/music/playlists', { credentials: 'include' }).then(async (response) => {
+        if (!response.ok) throw new Error('Could not load your playlists.');
+        return response.json() as Promise<{ playlists: MusicPlaylist[] }>;
+      }),
+    ]).then(([trackData, playlistData]) => {
+      if (!cancelled) { setMusicTracks(trackData.tracks); setMusicPlaylists(playlistData.playlists); }
+    }).catch((error: unknown) => {
+      if (!cancelled) setMusicError(error instanceof Error ? error.message : 'Could not load music.');
+    }).finally(() => { if (!cancelled) setMusicLoading(false); });
+    return () => { cancelled = true; };
+  }, [active, user?.id]);
+
+  useEffect(() => {
+    if (!selectedPlaylistId || !user) { setPlaylistTracks([]); return; }
+    let cancelled = false;
+    fetch(`/api/music/playlists/${encodeURIComponent(selectedPlaylistId)}/tracks`, { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load playlist.');
+        return response.json() as Promise<{ tracks: MusicTrack[] }>;
+      })
+      .then((data) => { if (!cancelled) setPlaylistTracks(data.tracks); })
+      .catch((error: unknown) => { if (!cancelled) setMusicError(error instanceof Error ? error.message : 'Could not load playlist.'); });
+    return () => { cancelled = true; };
+  }, [selectedPlaylistId, user?.id]);
 
   useEffect(() => {
     if (!user || !selectedCommunityId) { setMembers([]); setCommunityInvites([]); return; }
@@ -154,6 +203,47 @@ function App() {
     const interval = window.setInterval(() => { void refreshMessages(); }, 4000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [selectedChannelId, user?.id]);
+
+  async function addMusicTrack(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMusicSaving(true); setMusicError('');
+    try {
+      const response = await fetch('/api/music/tracks', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: trackTitle, artist: trackArtist, audio_url: trackUrl }) });
+      const data = await response.json() as { track?: MusicTrack; error?: string };
+      if (!response.ok || !data.track) throw new Error(data.error === 'INVALID_AUDIO_URL' ? 'Use a direct HTTPS link to an audio file.' : 'Could not add this track.');
+      setMusicTracks((existing) => [data.track!, ...existing]); setTrackTitle(''); setTrackArtist(''); setTrackUrl('');
+    } catch (error) { setMusicError(error instanceof Error ? error.message : 'Could not add track.'); }
+    finally { setMusicSaving(false); }
+  }
+
+  async function createMusicPlaylist(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setMusicSaving(true); setMusicError('');
+    try {
+      const response = await fetch('/api/music/playlists', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: playlistName }) });
+      const data = await response.json() as { playlist?: MusicPlaylist };
+      if (!response.ok || !data.playlist) throw new Error('Could not create playlist.');
+      setMusicPlaylists((existing) => [data.playlist!, ...existing]); setPlaylistName(''); setSelectedPlaylistId(data.playlist.id); setPlaylistTracks([]);
+    } catch (error) { setMusicError(error instanceof Error ? error.message : 'Could not create playlist.'); }
+    finally { setMusicSaving(false); }
+  }
+
+  async function addTrackToPlaylist(track: MusicTrack) {
+    if (!selectedPlaylistId) { setMusicError('Choose a playlist first.'); return; }
+    setMusicError('');
+    try {
+      const response = await fetch(`/api/music/playlists/${encodeURIComponent(selectedPlaylistId)}/tracks`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ track_id: track.id }) });
+      if (!response.ok) throw new Error('Could not add track to playlist.');
+      setPlaylistTracks((existing) => existing.some((item) => item.id === track.id) ? existing : [...existing, track]);
+    } catch (error) { setMusicError(error instanceof Error ? error.message : 'Could not update playlist.'); }
+  }
+
+  function enqueueTrack(track: MusicTrack) {
+    setMusicQueue((existing) => existing.some((item) => item.id === track.id) ? existing : [...existing, track]);
+    if (!currentTrack) setCurrentTrack(track);
+  }
+
+  function playNextTrack() {
+    setMusicQueue((existing) => { setCurrentTrack(existing[0] || null); return existing.slice(1); });
+  }
 
   async function createInvite() {
     if (!selectedCommunityId) return;
@@ -358,6 +448,37 @@ function App() {
                   )}
                 </>
               )}
+            </section>
+          ) : active === 'Music' ? (
+            <section className="music-studio">
+              {!user ? <div className="empty-state"><div className="empty-icon">♫</div><div className="eyebrow">YOUR PERSONAL MUSIC SPACE</div><h2>Sign in to start your library.</h2><p>Your tracks and playlists are private to your account. Sign in to build your collection.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : <>
+                <div className="music-hero"><div><div className="eyebrow">DIAMOND SOUND · PERSONAL LIBRARY</div><h2>Your soundtrack.<br/><em>Your space.</em></h2><p>Add direct audio links, build playlists, and line up your next listening session.</p></div><img src="/diamond.gif" alt=""/></div>
+                {musicError && <p className="community-error" role="alert">{musicError}</p>}
+                <div className="music-grid">
+                  <section className="music-panel">
+                    <div className="music-panel-heading"><div><span className="eyebrow">COLLECTION</span><h3>Your music library</h3></div><span>{musicTracks.length} TRACKS</span></div>
+                    <form className="music-add-form" onSubmit={(event) => void addMusicTrack(event)}>
+                      <label>Track title<input value={trackTitle} onChange={(event) => setTrackTitle(event.target.value)} maxLength={100} placeholder="e.g. Midnight drive" required/></label>
+                      <label>Artist <span className="field-optional">OPTIONAL</span><input value={trackArtist} onChange={(event) => setTrackArtist(event.target.value)} maxLength={100} placeholder="Artist name"/></label>
+                      <label>Direct audio URL<input type="url" value={trackUrl} onChange={(event) => setTrackUrl(event.target.value)} placeholder="https://…/track.mp3" required/></label>
+                      <button className="primary-button" type="submit" disabled={musicSaving || !trackTitle.trim() || !trackUrl.trim()}>{musicSaving ? 'Saving…' : '＋ Add to library'}</button>
+                    </form>
+                    {musicLoading ? <div className="community-empty">Loading your library…</div> : <div className="music-track-list">{musicTracks.map((track) => <div className={`music-track-row ${currentTrack?.id === track.id ? 'playing' : ''}`} key={track.id}><button className="music-track-main" onClick={() => { setCurrentTrack(track); setMusicQueue((queue) => queue.filter((item) => item.id !== track.id)); }}><span className="music-note">♫</span><span><strong>{track.title}</strong><small>{track.artist || 'Unknown artist'}</small></span></button><button className="music-small-action" onClick={() => enqueueTrack(track)} aria-label={`Add ${track.title} to queue`}>＋ Queue</button>{selectedPlaylistId && <button className="music-small-action" onClick={() => void addTrackToPlaylist(track)}>＋ Playlist</button>}</div>)}</div>}
+                  </section>
+                  <section className="music-panel">
+                    <div className="music-panel-heading"><div><span className="eyebrow">YOUR MIXES</span><h3>Playlists</h3></div><span>{musicPlaylists.length} PLAYLISTS</span></div>
+                    <form className="music-playlist-form" onSubmit={(event) => void createMusicPlaylist(event)}><input value={playlistName} onChange={(event) => setPlaylistName(event.target.value)} maxLength={60} placeholder="Name a new playlist…" required/><button className="chat-back-button" type="submit" disabled={musicSaving || !playlistName.trim()}>Create</button></form>
+                    <div className="music-playlist-list">{musicPlaylists.map((playlist) => <button key={playlist.id} className={`music-playlist-choice ${selectedPlaylistId === playlist.id ? 'selected' : ''}`} onClick={() => setSelectedPlaylistId(playlist.id)}><span>♫</span><strong>{playlist.name}</strong><small>Open playlist →</small></button>)}{!musicPlaylists.length && <div className="community-empty">Your first playlist is waiting.</div>}</div>
+                    {selectedPlaylistId && <div className="music-selected-playlist"><div className="management-subhead">{musicPlaylists.find((item) => item.id === selectedPlaylistId)?.name || 'PLAYLIST'}</div>{playlistTracks.length ? playlistTracks.map((track) => <button key={track.id} onClick={() => setCurrentTrack(track)}>{track.title} <span>▶</span></button>) : <p className="chat-muted">No tracks in this playlist yet. Add one from your library.</p>}</div>}
+                  </section>
+                </div>
+                <section className="music-player">
+                  <div className="music-player-copy"><span className="eyebrow">NOW PLAYING</span><strong>{currentTrack?.title || 'Choose a track to begin'}</strong><small>{currentTrack?.artist || 'Diamond Bot Music'}</small></div>
+                  {currentTrack ? <audio controls preload="none" src={currentTrack.audio_url} onEnded={playNextTrack}/> : <div className="music-player-idle">Your player is ready when you are.</div>}
+                  <div className="music-queue"><span>UP NEXT · {musicQueue.length}</span>{musicQueue.slice(0,4).map((track) => <button key={track.id} onClick={() => { setCurrentTrack(track); setMusicQueue((queue) => queue.filter((item) => item.id !== track.id)); }}>{track.title} <small>▶</small></button>)}</div>
+                </section>
+                <p className="music-note-disclaimer">Diamond Bot plays direct audio URLs you have permission to use. Streaming providers and protected video links are not direct audio files.</p>
+              </>}
             </section>
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
