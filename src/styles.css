@@ -22,3 +22,42 @@
 .community-card-footer{grid-column:1/-1;display:flex;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid #eff3f7;color:#9aa9ba;font-size:9px}
 .community-empty{padding:24px;border:1px dashed #d8e7f2;border-radius:14px;text-align:center;color:#899bb0;background:rgba(255,255,255,.65);font-size:11px}
 @media(max-width:700px){.community-create-card{padding:19px}.community-grid{grid-template-columns:1fr}.community-card{grid-template-columns:auto 1fr auto}}
+
+
+/* Community chat workspace */
+.community-card-button{width:100%;text-align:left;font:inherit;cursor:pointer;transition:transform .16s,box-shadow .16s}
+.community-card-button:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(55,102,139,.1)}
+.chat-workspace{border:1px solid #dfebf5;border-radius:17px;overflow:hidden;background:#fff;box-shadow:0 12px 34px rgba(61,119,159,.06)}
+.chat-workspace-head{display:flex;align-items:center;gap:18px;padding:17px 20px;border-bottom:1px solid #edf2f7;background:linear-gradient(90deg,#fff,#f5fbff)}
+.chat-workspace-head h2{margin:0;color:#29445f;font-size:17px}
+.chat-workspace-head p{margin:4px 0 0;color:#91a2b5;font-size:10px}
+.chat-back-button{border:1px solid #e2edf6;border-radius:9px;padding:8px 11px;background:#fff;color:#6486a2;font-size:10px;cursor:pointer}
+.chat-layout{display:grid;grid-template-columns:185px minmax(0,1fr);min-height:460px}
+.channel-rail{padding:17px 11px;background:#f7fbfe;border-right:1px solid #eaf1f7}
+.channel-rail-title{padding:0 9px 10px;color:#a0afbd;font-size:9px;font-weight:800;letter-spacing:1.4px}
+.channel-choice{width:100%;padding:10px;border:0;border-radius:8px;background:transparent;text-align:left;color:#8194a8;font:inherit;font-size:11px;cursor:pointer}
+.channel-choice:hover,.channel-choice.selected{background:#e8f4fc;color:#347ca9;font-weight:700}
+.message-panel{min-width:0;display:flex;flex-direction:column}
+.message-panel-head{display:flex;justify-content:space-between;align-items:center;padding:15px 19px;border-bottom:1px solid #edf2f7;color:#3d566f;font-size:12px}
+.message-panel-head span{color:#a0afbd;font-size:10px}
+.message-list{display:flex;flex:1;flex-direction:column;gap:15px;min-height:300px;max-height:520px;overflow:auto;padding:19px}
+.message-row{display:flex;align-items:flex-start;gap:10px}
+.message-row>img{width:30px;height:30px;border-radius:50%;object-fit:cover;background:#eaf4fb}
+.message-row>div{min-width:0;flex:1}
+.message-meta{display:flex;align-items:baseline;gap:9px;flex-wrap:wrap}
+.message-meta strong{color:#3a5067;font-size:11px}
+.message-meta time{color:#a8b4c1;font-size:9px}
+.message-row p{margin:5px 0 0;color:#62778c;font-size:11px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat-empty{margin:auto;text-align:center;padding:32px 15px;color:#8da1b4}
+.chat-empty>span{display:block;color:#c7a96e;font-size:28px;margin-bottom:10px}
+.chat-empty strong{display:block;color:#536e85;font-size:13px}
+.chat-empty p{font-size:10px;margin:6px 0 0}
+.chat-muted{padding:12px;color:#96a6b6;font-size:10px;text-align:center}
+.message-composer{display:flex;gap:9px;padding:13px;border-top:1px solid #edf2f7;background:#fbfdff}
+.message-composer input{min-width:0;flex:1;border:1px solid #e0ebf4;border-radius:10px;background:#fff;padding:11px 13px;color:#334c63;font:inherit;font-size:11px;outline:none}
+.message-composer input:focus{border-color:#82bce0;box-shadow:0 0 0 3px rgba(101,169,223,.12)}
+.message-composer button{border:0;border-radius:9px;background:linear-gradient(110deg,#fff8e9,#f2e4c7);padding:0 15px;color:#795c2f;font-size:10px;font-weight:800;cursor:pointer}
+.message-composer button:disabled{opacity:.5;cursor:not-allowed}
+.message-composer button span{padding-left:8px}
+.chat-error{margin:0 14px 8px}
+@media(max-width:700px){.chat-layout{grid-template-columns:108px minmax(0,1fr);min-height:420px}.chat-workspace-head{gap:10px;padding:13px}.chat-back-button{padding:7px 8px}.channel-rail{padding:12px 6px}.channel-choice{padding:9px 6px;font-size:10px}.message-list{padding:13px;min-height:280px}.message-panel-head{padding:13px}.message-composer{padding:9px}.message-composer button{padding:0 10px}}
