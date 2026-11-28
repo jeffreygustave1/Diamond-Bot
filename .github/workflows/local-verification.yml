@@ -164,7 +164,31 @@ jobs:
           test "$second_communities_code" = "200" || { cat /tmp/second-communities.json; exit 1; }
           jq -e '.communities | length == 1 and .[0].name == "CI Test Community" and .[0].role == "member"' /tmp/second-communities.json
 
-          echo "Auth, community, channel, message and invitation tests passed."
+          members_code=$(curl --silent --show-error --output /tmp/members.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/communities/$community_id/members")
+          test "$members_code" = "200" || { cat /tmp/members.json; exit 1; }
+          jq -e '.members | length == 2 and any(.[]; .role == "owner") and any(.[]; .role == "member" and .name == "Diamond Bot Invitee")' /tmp/members.json
+          invite_list_code=$(curl --silent --show-error --output /tmp/invite-list.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/communities/$community_id/invites")
+          test "$invite_list_code" = "200" || { cat /tmp/invite-list.json; exit 1; }
+          jq -e --arg token "$invite_token" '.invites | length == 1 and .[0].token == $token' /tmp/invite-list.json
+          invite_id=$(jq -r '.invites[0].id' /tmp/invite-list.json)
+
+          forbidden_role_code=$(curl --silent --show-error --output /tmp/forbidden-role.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/communities/$community_id/members/$(jq -r '.user.id' /tmp/second-signup.json)" \
+            --data '{"role":"admin"}')
+          test "$forbidden_role_code" = "403" || { cat /tmp/forbidden-role.json; exit 1; }
+
+          invite_revoke_code=$(curl --silent --show-error --output /tmp/invite-revoke.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X DELETE "$base/api/communities/$community_id/invites/$invite_id")
+          test "$invite_revoke_code" = "200" || { cat /tmp/invite-revoke.json; exit 1; }
+          revoked_preview_code=$(curl --silent --show-error --output /tmp/revoked-preview.json --write-out '%{http_code}' \
+            "$base/api/invites/$invite_token")
+          test "$revoked_preview_code" = "404"
+
+          echo "Auth, community, channel, message, invite, member listing, role permissions and invite revocation tests passed."
 
       - name: Show Worker logs on failure
         if: failure()
