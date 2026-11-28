@@ -45,7 +45,13 @@ export default {
       if (!session) {
         return Response.json({ error: 'UNAUTHORIZED' }, { status: 401, headers: { 'cache-control': 'no-store' } });
       }
-      return Response.json({ user: session.user }, { headers: { 'cache-control': 'no-store' } });
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO profiles (user_id, display_name) VALUES (?, ?)',
+      ).bind(session.user.id, session.user.name).run();
+      const profile = await env.DB.prepare(
+        'SELECT user_id, display_name, avatar_url, bio FROM profiles WHERE user_id = ?',
+      ).bind(session.user.id).first();
+      return Response.json({ user: session.user, profile }, { headers: { 'cache-control': 'no-store' } });
     }
 
     return Response.json({ error: 'NOT_FOUND' }, { status: 404 });
