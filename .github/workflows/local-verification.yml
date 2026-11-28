@@ -242,7 +242,40 @@ jobs:
             -X PATCH "$base/api/music/rooms/$room_token/state" --data '{"is_playing":false,"position_seconds":0}')
           test "$guest_control_code" = "403" || { cat /tmp/music-room-forbidden.json; exit 1; }
 
-          echo "Auth, communities, chat, invitations, member roles, personal music, playlists and shared listening rooms passed."
+          voice_room_code=$(curl --silent --show-error --output /tmp/voice-room.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms")
+          test "$voice_room_code" = "201" || { cat /tmp/voice-room.json; exit 1; }
+          voice_code=$(jq -r '.room.code' /tmp/voice-room.json)
+          test "${#voice_code}" = "8"
+          voice_join_code=$(curl --silent --show-error --output /tmp/voice-join.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms/$voice_code/join")
+          test "$voice_join_code" = "200" || { cat /tmp/voice-join.json; exit 1; }
+          voice_get_code=$(curl --silent --show-error --output /tmp/voice-get.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/voice/rooms/$voice_code")
+          test "$voice_get_code" = "200" || { cat /tmp/voice-get.json; exit 1; }
+          jq -e '.participants | length == 2' /tmp/voice-get.json
+          voice_signal_code=$(curl --silent --show-error --output /tmp/voice-signal.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms/$voice_code/signals" \
+            --data "$(jq -n --arg to "$(jq -r '.user.id' /tmp/second-signup.json)" '{to_user_id:$to,type:"offer",payload:{type:"offer",sdp:"ci-offer"}}')")
+          test "$voice_signal_code" = "201" || { cat /tmp/voice-signal.json; exit 1; }
+          voice_poll_code=$(curl --silent --show-error --output /tmp/voice-poll.json --write-out '%{http_code}' \
+            --cookie "$second_jar" "$base/api/voice/rooms/$voice_code/signals?after=0")
+          test "$voice_poll_code" = "200" || { cat /tmp/voice-poll.json; exit 1; }
+          jq -e '.signals | length == 1 and .[0].signal_type == "offer" and .[0].payload.sdp == "ci-offer"' /tmp/voice-poll.json
+          voice_forbidden_code=$(curl --silent --show-error --output /tmp/voice-forbidden.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms/$voice_code/signals" \
+            --data '{"to_user_id":"not-a-room-member","type":"offer","payload":{"type":"offer"}}')
+          test "$voice_forbidden_code" = "404"
+          voice_leave_code=$(curl --silent --show-error --output /tmp/voice-leave.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms/$voice_code/leave")
+          test "$voice_leave_code" = "200" || { cat /tmp/voice-leave.json; exit 1; }
+
+          echo "Auth, communities, chat, invitations, member roles, music, shared listening and voice room signaling passed."
 
       - name: Show Worker logs on failure
         if: failure()
