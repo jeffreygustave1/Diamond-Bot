@@ -748,7 +748,7 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <a className="brand" href="#home" aria-label="Diamond Bot home">
-          <img className="brand-mark-image" src="/diamond.gif" alt="" />
+          <span className="brand-gem-clip"><img className="brand-mark-image" src="/diamond.gif" alt="" /></span>
           <span><strong>DIAMOND</strong><small>BOT PLATFORM</small></span>
         </a>
         <div className="workspace-label">YOUR WORKSPACE</div>
