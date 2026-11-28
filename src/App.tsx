@@ -772,7 +772,7 @@ function App() {
       <main className="main-panel">
         <header className="topbar"><div className="breadcrumbs"><span>Diamond Bot</span><span className="crumb-separator">/</span><strong>{active}</strong></div><div className="top-actions"><span className="status-pill"><i /> Account foundation</span><button className="help-button">Help & docs</button>{user ? <button className="sign-in-button" onClick={() => void authClient.signOut()}>Sign out <span>↗</span></button> : <button className="sign-in-button" onClick={() => setAuthOpen(true)}>Sign in <span>↗</span></button>}</div></header>
         <section className="page-content">
-          <div className="welcome-row"><div><div className="eyebrow">THE COMMUNITY PLATFORM</div><h1>{active === 'Overview' ? 'Your people. Your space.' : active}</h1><p>{current.detail}</p></div><img className="welcome-gem-image" src="/diamond.gif" alt="Animated Diamond Bot diamond" /></div>
+          <div className="welcome-row"><div><div className="eyebrow">THE COMMUNITY PLATFORM</div><h1>{active === 'Overview' ? 'Your people. Your space.' : active}</h1><p>{current.detail}</p></div><span className="welcome-gem-clip"><img className="welcome-gem-image" src="/diamond.gif" alt="Animated Diamond Bot diamond" /></span></div>
           {inviteToken ? (
             <section className="empty-state invite-landing">
               <div className="empty-icon">✧</div><div className="eyebrow">YOU'RE INVITED</div>
