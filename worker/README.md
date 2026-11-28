@@ -15,10 +15,11 @@ The health endpoint is `GET /api/health`. Better Auth endpoints are mounted at `
 
 ## Before deployment
 
-- Create a new D1 database specifically for Diamond Bot and replace the placeholder `database_id` in this file with its ID.
-- Set the production `APP_ORIGIN` to the final Diamond Bot origin.
-- Set `BETTER_AUTH_SECRET` with `npx wrangler secret put BETTER_AUTH_SECRET --config worker/wrangler.toml`.
-- Apply remote migrations only after reviewing the target database: `npx wrangler d1 migrations apply diamond-bot-db --remote --config worker/wrangler.toml`.
+- Create a dedicated D1 database named `diamond-bot-db` in the Cloudflare account that will host Diamond Bot. Do not reuse Diamond Lounge's database.
+- Configure the GitHub repository's Actions variables: `CLOUDFLARE_ACCOUNT_ID`, `DIAMOND_BOT_D1_DATABASE_ID`, and `DIAMOND_BOT_APP_ORIGIN` (the final HTTPS website origin).
+- Configure GitHub Actions secrets: `CLOUDFLARE_API_TOKEN` (scoped to Workers Scripts and D1 for this account) and `DIAMOND_BOT_BETTER_AUTH_SECRET` (a fresh random secret, at least 32 bytes).
+- Run the manual workflow `.github/workflows/deploy-worker.yml` and type `DEPLOY` only after confirming the D1 ID and app origin. It applies the reviewed remote migrations, sets the auth secret, and deploys the API Worker.
+- Configure `DISCORD_PUBLIC_KEY` as a repository Actions variable only after the Discord application has been created. It is public-key material, not a bot token.
 - Configure a transactional email provider and email verification/password-reset delivery before public launch.
 - Do not deploy or enable paid services without explicit approval.
 
