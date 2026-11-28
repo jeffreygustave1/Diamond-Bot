@@ -97,6 +97,68 @@ export default {
       return Response.json({ added: true }, { status: 201 });
     }
 
+    const createMusicRoomPath = url.pathname === '/api/music/rooms';
+    if (createMusicRoomPath && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      let payload: { track_id?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const trackId = typeof payload.track_id === 'string' ? payload.track_id : '';
+      const track = await env.DB.prepare('SELECT id FROM music_tracks WHERE id = ? AND user_id = ?').bind(trackId, session.user.id).first();
+      if (!track) return Response.json({ error: 'TRACK_NOT_FOUND' }, { status: 404 });
+      const id = crypto.randomUUID();
+      const code = crypto.randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
+      await env.DB.batch([
+        env.DB.prepare('INSERT INTO music_rooms (id, code, owner_user_id, current_track_id) VALUES (?, ?, ?, ?)').bind(id, code, session.user.id, trackId),
+        env.DB.prepare('INSERT INTO music_room_members (room_id, user_id) VALUES (?, ?)').bind(id, session.user.id),
+      ]);
+      return Response.json({ room: { id, code, owner_user_id: session.user.id } }, { status: 201, headers: { 'cache-control': 'no-store' } });
+    }
+
+    const musicRoomStateMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)\\/state$/);
+    if (musicRoomStateMatch && request.method === 'PATCH') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const code = musicRoomStateMatch[1].toUpperCase();
+      const room = await env.DB.prepare('SELECT id, owner_user_id, current_track_id FROM music_rooms WHERE code = ?').bind(code).first<{ id: string; owner_user_id: string; current_track_id: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      if (room.owner_user_id !== session.user.id) return Response.json({ error: 'HOST_ONLY' }, { status: 403 });
+      let payload: { is_playing?: unknown; position_seconds?: unknown };
+      try { payload = await request.json() as typeof payload; } catch { return Response.json({ error: 'INVALID_JSON' }, { status: 400 }); }
+      const position = Number(payload.position_seconds);
+      if (typeof payload.is_playing !== 'boolean' || !Number.isFinite(position) || position < 0 || position > 86400) return Response.json({ error: 'INVALID_PLAYBACK_STATE' }, { status: 400 });
+      await env.DB.prepare("UPDATE music_rooms SET is_playing = ?, playback_position_seconds = ?, updated_at = datetime('now') WHERE id = ?")
+        .bind(payload.is_playing ? 1 : 0, position, room.id).run();
+      return Response.json({ updated: true });
+    }
+
+    const musicRoomJoinMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)\\/join$/);
+    if (musicRoomJoinMatch && request.method === 'POST') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const code = musicRoomJoinMatch[1].toUpperCase();
+      const room = await env.DB.prepare('SELECT id FROM music_rooms WHERE code = ?').bind(code).first<{ id: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      await env.DB.prepare('INSERT OR IGNORE INTO music_room_members (room_id, user_id) VALUES (?, ?)').bind(room.id, session.user.id).run();
+      return Response.json({ joined: true });
+    }
+
+    const musicRoomMatch = url.pathname.match(/^\\/api\\/music\\/rooms\\/([A-Za-z0-9]+)$/);
+    if (musicRoomMatch && request.method === 'GET') {
+      const session = await auth.api.getSession({ headers: request.headers });
+      if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
+      const code = musicRoomMatch[1].toUpperCase();
+      const room = await env.DB.prepare('SELECT id, code, owner_user_id, current_track_id, playback_position_seconds, is_playing, updated_at FROM music_rooms WHERE code = ?').bind(code).first<{ id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: number; updated_at: string }>();
+      if (!room) return Response.json({ error: 'ROOM_NOT_FOUND' }, { status: 404 });
+      const member = await env.DB.prepare('SELECT 1 AS ok FROM music_room_members WHERE room_id = ? AND user_id = ?').bind(room.id, session.user.id).first();
+      if (!member) return Response.json({ error: 'ROOM_ACCESS_REQUIRED' }, { status: 403 });
+      const [track, participants] = await Promise.all([
+        env.DB.prepare('SELECT id, title, artist, audio_url, created_at FROM music_tracks WHERE id = ?').bind(room.current_track_id).first(),
+        env.DB.prepare('SELECT u.id AS user_id, u.name, u.image FROM music_room_members rm INNER JOIN user u ON u.id = rm.user_id WHERE rm.room_id = ? ORDER BY rm.joined_at').bind(room.id).all(),
+      ]);
+      return Response.json({ room: { ...room, is_playing: Boolean(room.is_playing) }, track, participants: participants.results }, { headers: { 'cache-control': 'no-store' } });
+    }
+
     const inviteJoinMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)\/join$/);
     const invitePreviewMatch = url.pathname.match(/^\/api\/invites\/([A-Za-z0-9-]+)$/);
     if (invitePreviewMatch && request.method === 'GET') {
