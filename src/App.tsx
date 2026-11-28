@@ -23,7 +23,6 @@ const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Music', icon: '♫', detail: 'Listen together and manage shared queues.' },
   { label: 'Voice rooms', icon: '◉', detail: 'Talk live with your community.' },
   { label: 'Video rooms', icon: '▣', detail: 'See your people face to face.' },
-  { label: 'Video rooms', icon: '▣', detail: 'See your people face to face.' },
   { label: 'Watch parties', icon: '▷', detail: 'Gather around supported video sources.' },
   { label: 'Events', icon: '▦', detail: 'Plan community events and movie nights.' },
   { label: 'Dashboard', icon: '⚙', detail: 'Community settings and moderation tools.' },
