@@ -94,7 +94,22 @@ jobs:
             --cookie "$jar" "$base/api/me")
           test "$signedin_code" = "200" || { cat /tmp/signedin.json; exit 1; }
           jq -e '.user.email' /tmp/signedin.json
-          echo "Account creation, session persistence, sign-out and sign-in passed."
+
+          community_code=$(curl --silent --show-error --output /tmp/community.json --write-out '%{http_code}' \
+            --cookie "$jar" \
+            -H 'content-type: application/json' \
+            -H 'origin: http://localhost:5173' \
+            -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/communities" \
+            --data '{"name":"CI Test Community","description":"Created by the automated verification suite."}')
+          test "$community_code" = "201" || { cat /tmp/community.json; exit 1; }
+          jq -e '.community.id and .community.name == "CI Test Community" and .community.role == "owner"' /tmp/community.json
+
+          communities_code=$(curl --silent --show-error --output /tmp/communities.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/communities")
+          test "$communities_code" = "200" || { cat /tmp/communities.json; exit 1; }
+          jq -e '.communities | length == 1 and .[0].name == "CI Test Community" and .[0].role == "owner"' /tmp/communities.json
+          echo "Account auth and community create/list tests passed."
 
       - name: Show Worker logs on failure
         if: failure()
