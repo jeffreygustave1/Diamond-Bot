@@ -83,6 +83,7 @@ function App() {
   const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');
   const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);
   const [voiceMuted, setVoiceMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
   const [voiceConnecting, setVoiceConnecting] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const [voiceStatus, setVoiceStatus] = useState('');
@@ -401,7 +402,7 @@ function App() {
       const response = await fetch('/api/voice/rooms', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'video' }) });
       const data = await response.json() as { room?: { code: string } };
       if (!response.ok || !data.room) throw new Error('Could not create a video room.');
-      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setVoiceRoomCode(data.room.code); setVoiceStatus('Camera and microphone connected');
+      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setCameraOff(false); setVoiceRoomCode(data.room.code); setVoiceStatus('Camera and microphone connected');
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
       setVoiceError(error instanceof Error ? error.message : 'Could not start the video room.'); setVoiceStatus('');
@@ -420,7 +421,7 @@ function App() {
       const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ room_type: 'video' }) });
       const data = await response.json() as { error?: string };
       if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 6-person limit.' : data.error === 'ROOM_TYPE_MISMATCH' ? 'That is a voice-only room. Ask for a video room code.' : 'Could not join that video room.');
-      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Camera and microphone connected');
+      voiceStreamRef.current = stream; setVoiceRoomType('video'); setVoiceMuted(false); setCameraOff(false); setVoiceRoomCode(code); setVoiceStatus('Camera and microphone connected');
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
       setVoiceError(error instanceof Error ? error.message : 'Could not join video room.');
@@ -432,7 +433,7 @@ function App() {
     if (code) await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
     voicePeersRef.current.forEach((_peer, id) => closeVoicePeer(id));
     voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
-    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceRoomType('voice'); setRemoteVideoStreams({}); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();
+    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceRoomType('voice'); setRemoteVideoStreams({}); setVoiceParticipants([]); setVoiceMuted(false); setCameraOff(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();
     const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
   }
 
@@ -440,6 +441,12 @@ function App() {
     const nextMuted = !voiceMuted;
     voiceStreamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
     setVoiceMuted(nextMuted);
+  }
+
+  function toggleCamera() {
+    const nextOff = !cameraOff;
+    voiceStreamRef.current?.getVideoTracks().forEach((track) => { track.enabled = !nextOff; });
+    setCameraOff(nextOff);
   }
 
   useEffect(() => {
@@ -758,8 +765,8 @@ function App() {
                 <section className="music-panel"><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><form className="music-playlist-form" onSubmit={(event) => void (active === 'Video rooms' ? joinVideoRoom(event) : joinVoiceRoom(event))}><input value={voiceRoomInput} onChange={(event) => setVoiceRoomInput(event.target.value.toUpperCase())} maxLength={8} placeholder="8-character code" required/><button className="chat-back-button" type="submit" disabled={voiceConnecting}>Join</button></form><p className="chat-muted">Room codes are private. You need an invitation from the host.</p></section>
               </div> : <section className="voice-live-panel">
                 <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>{voiceRoomType === 'video' ? 'Diamond Video' : 'Diamond Voice'}</h3><p>{voiceParticipants.length} of 6 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
-                <div className={voiceRoomType === 'video' ? 'voice-participants video-participants' : 'voice-participants'}>{voiceParticipants.map((person) => <div className={voiceRoomType === 'video' ? 'voice-participant video-participant' : 'voice-participant'} key={person.user_id}>{voiceRoomType === 'video' ? (person.user_id === user.id ? <video className="video-tile" autoPlay muted playsInline ref={(element) => { if (element && voiceStreamRef.current) element.srcObject = voiceStreamRef.current; }} /> : remoteVideoStreams[person.user_id] ? <video className="video-tile" autoPlay playsInline ref={(element) => { if (element && element.srcObject !== remoteVideoStreams[person.user_id]) element.srcObject = remoteVideoStreams[person.user_id]; }} /> : <div className="video-tile video-placeholder">{person.name.slice(0,1).toUpperCase()}</div>) : <div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div>}<strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : voiceRoomType === 'video' ? 'Your camera & mic' : 'Your microphone') : 'In the room'}</small></div>)}</div>
-                <div className="voice-controls"><button className={voiceMuted ? 'voice-control muted' : 'voice-control'} onClick={toggleVoiceMute} aria-pressed={voiceMuted}>{voiceMuted ? '♩ Unmute' : '♩ Mute microphone'}</button><button className="voice-control leave" onClick={() => void leaveVoiceRoom()}>Leave room</button></div>
+                <div className={voiceRoomType === 'video' ? 'voice-participants video-participants' : 'voice-participants'}>{voiceParticipants.map((person) => <div className={voiceRoomType === 'video' ? 'voice-participant video-participant' : 'voice-participant'} key={person.user_id}>{voiceRoomType === 'video' ? (person.user_id === user.id ? <video className="video-tile" autoPlay muted playsInline ref={(element) => { if (element && voiceStreamRef.current) element.srcObject = voiceStreamRef.current; }} /> : remoteVideoStreams[person.user_id] ? <video className="video-tile" autoPlay playsInline ref={(element) => { if (element && element.srcObject !== remoteVideoStreams[person.user_id]) element.srcObject = remoteVideoStreams[person.user_id]; }} /> : <div className="video-tile video-placeholder">{person.name.slice(0,1).toUpperCase()}</div>) : <div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div>}<strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : voiceRoomType === 'video' ? (cameraOff ? 'Camera off' : 'Your camera & mic') : 'Your microphone') : 'In the room'}</small></div>)}</div>
+                <div className="voice-controls"><button className={voiceMuted ? 'voice-control muted' : 'voice-control'} onClick={toggleVoiceMute} aria-pressed={voiceMuted}>{voiceMuted ? '♩ Unmute' : '♩ Mute microphone'}</button>{voiceRoomType === 'video' && <button className={cameraOff ? 'voice-control muted' : 'voice-control'} onClick={toggleCamera} aria-pressed={!cameraOff}>{cameraOff ? '▣ Turn camera on' : '▣ Turn camera off'}</button>}<button className="voice-control leave" onClick={() => void leaveVoiceRoom()}>Leave room</button></div>
                 <p className="chat-muted">{voiceStatus || 'Connecting your audio…'}</p>
               </section>}
               {voiceError && <p className="community-error" role="alert">{voiceError}</p>}
