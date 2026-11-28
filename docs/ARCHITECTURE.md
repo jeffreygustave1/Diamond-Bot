@@ -16,13 +16,20 @@ Music, video rooms, and advanced automation follow after identity, communities, 
 ## Proposed stack
 - Frontend: React + TypeScript + Vite.
 - API: Cloudflare Workers using TypeScript.
-- Durable data: Cloudflare D1 with checked-in migrations.
+- Accounts and sessions: Better Auth 1.6 email/password authentication, backed directly by Cloudflare D1.
+- Durable data: Cloudflare D1 with checked-in migrations for auth tables and platform data.
 - Real-time coordination: Durable Objects and WebSockets.
 - Voice/video prototype: WebRTC only after chat and permissions work. Peer-to-peer mesh is suitable only for small rooms; larger rooms generally need an SFU and may incur usage-based costs.
 - Static frontend: Cloudflare Workers static assets.
 
 ## Music and watch parties
 The first music experience can be a user-controlled browser player with a synchronized queue and playback state. This is not the same as a server-side music bot broadcasting audio into a room. Support only sources and playback methods that are technically supported and legally permitted. Watch parties should synchronize supported players or links rather than redistribute copyrighted streams.
+
+## Account foundation
+- Better Auth owns password hashing and session lifecycle; the application never stores raw passwords.
+- Email/password accounts require passwords of at least 12 characters.
+- The initial scaffold has no outbound email provider, so verification and password-reset delivery must be configured before public launch.
+- The original animated Diamond GIF is copied into this repository at `public/diamond.gif`; Diamond Bot does not load it from Diamond Lounge at runtime.
 
 ## Security baseline
 - Never commit API keys, tokens, passwords, or private credentials.
