@@ -219,7 +219,30 @@ jobs:
           test "$playlist_tracks_code" = "200" || { cat /tmp/music-tracks.json; exit 1; }
           jq -e '.tracks | length == 1 and .[0].title == "CI Test Track"' /tmp/music-tracks.json
 
-          echo "Auth, communities, chat, invitations, member roles, music library and playlist tests passed."
+          room_code=$(curl --silent --show-error --output /tmp/music-room.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/music/rooms" --data "$(jq -n --arg track_id "$track_id" '{track_id:$track_id}')")
+          test "$room_code" = "201" || { cat /tmp/music-room.json; exit 1; }
+          room_token=$(jq -r '.room.code' /tmp/music-room.json)
+          test "${#room_token}" = "12"
+          room_join_code=$(curl --silent --show-error --output /tmp/music-room-join.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/music/rooms/$room_token/join")
+          test "$room_join_code" = "200" || { cat /tmp/music-room-join.json; exit 1; }
+          room_state_code=$(curl --silent --show-error --output /tmp/music-room-state.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/music/rooms/$room_token/state" --data '{"is_playing":true,"position_seconds":12.5}')
+          test "$room_state_code" = "200" || { cat /tmp/music-room-state.json; exit 1; }
+          room_get_code=$(curl --silent --show-error --output /tmp/music-room-get.json --write-out '%{http_code}' \
+            --cookie "$second_jar" "$base/api/music/rooms/$room_token")
+          test "$room_get_code" = "200" || { cat /tmp/music-room-get.json; exit 1; }
+          jq -e '.room.is_playing == true and .room.playback_position_seconds == 12.5 and (.participants | length == 2) and .track.title == "CI Test Track"' /tmp/music-room-get.json
+          guest_control_code=$(curl --silent --show-error --output /tmp/music-room-forbidden.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/music/rooms/$room_token/state" --data '{"is_playing":false,"position_seconds":0}')
+          test "$guest_control_code" = "403" || { cat /tmp/music-room-forbidden.json; exit 1; }
+
+          echo "Auth, communities, chat, invitations, member roles, personal music, playlists and shared listening rooms passed."
 
       - name: Show Worker logs on failure
         if: failure()
