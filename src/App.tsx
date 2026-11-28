@@ -8,6 +8,8 @@ type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Watch partie
 type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
 type Channel = { id: string; community_id: string; name: string; description: string; channel_type: string; position: number };
 type Message = { id: string; channel_id: string; author_id: string; author_name: string; author_image?: string | null; body: string; created_at: string };
+type CommunityMember = { user_id: string; role: 'owner' | 'admin' | 'moderator' | 'member'; joined_at: string; name: string; image?: string | null };
+type CommunityInvite = { id: string; token: string; created_by: string; expires_at: string; created_at: string };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -42,6 +44,11 @@ function App() {
   const [inviteDetails, setInviteDetails] = useState<{ community_name: string; description: string } | null>(null);
   const [inviteLoading, setInviteLoading] = useState(false);
   const [inviteJoining, setInviteJoining] = useState(false);
+  const [members, setMembers] = useState<CommunityMember[]>([]);
+  const [communityInvites, setCommunityInvites] = useState<CommunityInvite[]>([]);
+  const [managementError, setManagementError] = useState('');
+  const [managementLoading, setManagementLoading] = useState(false);
+  const [managementAction, setManagementAction] = useState('');
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -75,6 +82,31 @@ function App() {
       .finally(() => { if (!cancelled) setCommunitiesLoading(false); });
     return () => { cancelled = true; };
   }, [active, user?.id]);
+
+  useEffect(() => {
+    if (!user || !selectedCommunityId) { setMembers([]); setCommunityInvites([]); return; }
+    let cancelled = false;
+    setManagementLoading(true); setManagementError('');
+    const load = async () => {
+      try {
+        const [memberResponse, inviteResponse] = await Promise.all([
+          fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/members`, { credentials: 'include' }),
+          fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/invites`, { credentials: 'include' }),
+        ]);
+        const memberData = await memberResponse.json() as { members?: CommunityMember[]; error?: string };
+        if (!memberResponse.ok || !memberData.members) throw new Error(memberData.error === 'FORBIDDEN' ? 'You do not have permission to view community management.' : 'Could not load members.');
+        if (!cancelled) setMembers(memberData.members);
+        if (inviteResponse.ok) {
+          const inviteData = await inviteResponse.json() as { invites?: CommunityInvite[] };
+          if (!cancelled) setCommunityInvites(inviteData.invites || []);
+        } else if (!cancelled) setCommunityInvites([]);
+      } catch (error) {
+        if (!cancelled) setManagementError(error instanceof Error ? error.message : 'Could not load community management.');
+      } finally { if (!cancelled) setManagementLoading(false); }
+    };
+    void load();
+    return () => { cancelled = true; };
+  }, [selectedCommunityId, user?.id]);
 
   useEffect(() => {
     if (!user || !selectedCommunityId) { setChannels([]); setSelectedChannelId(null); return; }
@@ -134,6 +166,45 @@ function App() {
     } catch (error) {
       setInviteError(error instanceof Error ? error.message : 'Could not create invitation.');
     }
+  }
+
+  async function updateMemberRole(member: CommunityMember, role: string) {
+    if (!selectedCommunityId || !['admin', 'moderator', 'member'].includes(role)) return;
+    setManagementAction(member.user_id); setManagementError('');
+    try {
+      const response = await fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/members/${encodeURIComponent(member.user_id)}`, {
+        method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error === 'FORBIDDEN' ? 'Only the owner can change member roles.' : 'Could not update role.');
+      setMembers((existing) => existing.map((item) => item.user_id === member.user_id ? { ...item, role: role as CommunityMember['role'] } : item));
+    } catch (error) { setManagementError(error instanceof Error ? error.message : 'Could not update role.'); }
+    finally { setManagementAction(''); }
+  }
+
+  async function removeMember(member: CommunityMember) {
+    if (!selectedCommunityId || !window.confirm(`Remove ${member.name} from this community?`)) return;
+    setManagementAction(member.user_id); setManagementError('');
+    try {
+      const response = await fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/members/${encodeURIComponent(member.user_id)}`, { method: 'DELETE', credentials: 'include' });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error === 'FORBIDDEN' ? 'You do not have permission to remove this member.' : 'Could not remove member.');
+      setMembers((existing) => existing.filter((item) => item.user_id !== member.user_id));
+    } catch (error) { setManagementError(error instanceof Error ? error.message : 'Could not remove member.'); }
+    finally { setManagementAction(''); }
+  }
+
+  async function revokeInvite(invite: CommunityInvite) {
+    if (!selectedCommunityId || !window.confirm('Revoke this invitation? Anyone using this link will no longer be able to join.')) return;
+    setManagementAction(invite.id); setManagementError('');
+    try {
+      const response = await fetch(`/api/communities/${encodeURIComponent(selectedCommunityId)}/invites/${encodeURIComponent(invite.id)}`, { method: 'DELETE', credentials: 'include' });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error === 'FORBIDDEN' ? 'Only owners and admins can revoke invites.' : 'Could not revoke invitation.');
+      setCommunityInvites((existing) => existing.filter((item) => item.id !== invite.id));
+      if (inviteUrl.endsWith(invite.token)) setInviteUrl('');
+    } catch (error) { setManagementError(error instanceof Error ? error.message : 'Could not revoke invitation.'); }
+    finally { setManagementAction(''); }
   }
 
   async function joinInvite() {
@@ -255,6 +326,19 @@ function App() {
                   {selectedCommunityId ? (
                     <section className="chat-workspace">
                       <div className="chat-workspace-head"><button className="chat-back-button" onClick={() => { setSelectedCommunityId(null); setSelectedChannelId(null); }}>← Your communities</button><div><h2>{communities.find((item) => item.id === selectedCommunityId)?.name}</h2><p>Community conversation space</p></div><button className="chat-back-button" onClick={() => void createInvite()}>＋ Create invite</button></div>{inviteUrl && <div className="invite-share-row"><span>{inviteUrl}</span><button className="chat-back-button" onClick={() => void navigator.clipboard.writeText(inviteUrl)}>Copy link</button></div>}{inviteError && <p className="community-error" role="alert">{inviteError}</p>}
+                      <section className="community-management">
+                        <div className="management-heading"><div><span className="eyebrow">COMMUNITY MANAGEMENT</span><h3>Members & invitations</h3></div><span>{members.length} MEMBERS</span></div>
+                        {managementError && <p className="community-error" role="alert">{managementError}</p>}
+                        {managementLoading ? <p className="chat-muted">Loading members and invitations…</p> : <>
+                          <div className="member-list">{members.map((member) => <div className="member-row" key={member.user_id}>
+                            <img src={member.image || '/diamond.gif'} alt="" /><div className="member-identity"><strong>{member.name}</strong><span>Joined {new Date(member.joined_at).toLocaleDateString()}</span></div>
+                            <span className={`community-role role-${member.role}`}>{member.role}</span>
+                            {communities.find((item) => item.id === selectedCommunityId)?.role === 'owner' && member.role !== 'owner' && <select aria-label={`Role for ${member.name}`} value={member.role} disabled={managementAction === member.user_id} onChange={(event) => void updateMemberRole(member, event.target.value)}><option value="member">Member</option><option value="moderator">Moderator</option><option value="admin">Admin</option></select>}
+                            {member.role !== 'owner' && (communities.find((item) => item.id === selectedCommunityId)?.role === 'owner' || (communities.find((item) => item.id === selectedCommunityId)?.role === 'admin' && member.role === 'member')) && <button className="manage-remove" disabled={managementAction === member.user_id} onClick={() => void removeMember(member)}>Remove</button>}
+                          </div>)}</div>
+                          {communityInvites.length > 0 && <div className="invite-management"><div className="management-subhead">ACTIVE INVITATIONS</div>{communityInvites.map((invite) => <div className="invite-row" key={invite.id}><div><strong>Invite link</strong><span>Expires {new Date(invite.expires_at.replace(' ', 'T') + (invite.expires_at.includes('Z') ? '' : 'Z')).toLocaleDateString()}</span></div><button className="chat-back-button" onClick={() => void navigator.clipboard.writeText(new URL(`/invite/${invite.token}`, window.location.origin).toString())}>Copy</button>{['owner','admin'].includes(communities.find((item) => item.id === selectedCommunityId)?.role || '') && <button className="manage-remove" disabled={managementAction === invite.id} onClick={() => void revokeInvite(invite)}>Revoke</button>}</div>)}</div>}
+                        </>}
+                      </section>
                       <div className="chat-layout">
                         <aside className="channel-rail"><div className="channel-rail-title">CHANNELS</div>{channels.map((channel) => <button key={channel.id} className={`channel-choice ${selectedChannelId === channel.id ? 'selected' : ''}`} onClick={() => setSelectedChannelId(channel.id)}># {channel.name}</button>)}{!channels.length && !chatLoading && <p className="chat-muted">No channels yet.</p>}</aside>
                         <section className="message-panel"><div className="message-panel-head"><strong># {channels.find((item) => item.id === selectedChannelId)?.name || 'general'}</strong><span>Live updates · 4 sec</span></div>
