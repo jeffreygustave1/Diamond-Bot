@@ -763,7 +763,7 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <img className="profile-avatar-image" src={user?.image || '/diamond.gif'} alt="" />
+          <span className="profile-gem-clip"><img className="profile-avatar-image" src={user?.image || '/diamond.gif'} alt="" /></span>
           <div className="profile-copy"><strong>{sessionPending ? 'Checking account…' : user?.name || 'Guest preview'}</strong><small>{user?.email || 'Sign in to your account'}</small></div>
           {user ? <button className="icon-button" aria-label="Sign out" onClick={() => void authClient.signOut()}>↗</button> : <button className="icon-button" aria-label="Sign in" onClick={() => setAuthOpen(true)}>＋</button>}
         </div>
