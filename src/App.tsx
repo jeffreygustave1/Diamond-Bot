@@ -15,6 +15,7 @@ type MusicPlaylist = { id: string; name: string; created_at: string };
 type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };
 type VoiceParticipant = { user_id: string; name: string; image?: string | null };
 type VoiceSignal = { id: number; sender_user_id: string; signal_type: 'offer' | 'answer' | 'ice'; payload: RTCSessionDescriptionInit | RTCIceCandidateInit };
+type WatchParty = { id: string; code: string; owner_user_id: string; title: string; video_url: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; participants: { user_id: string; name: string; image?: string | null }[] };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -77,6 +78,16 @@ function App() {
   const [listeningEnabled, setListeningEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const lastRoomSyncAt = useRef(0);
+  const [watchRoomCode, setWatchRoomCode] = useState<string | null>(() => new URLSearchParams(window.location.search).get('watch')?.toUpperCase() || null);
+  const [watchRoom, setWatchRoom] = useState<WatchParty | null>(null);
+  const [watchTitle, setWatchTitle] = useState('Movie night');
+  const [watchVideoUrl, setWatchVideoUrl] = useState('');
+  const [watchJoinCode, setWatchJoinCode] = useState('');
+  const [watchError, setWatchError] = useState('');
+  const [watchLoading, setWatchLoading] = useState(false);
+  const [watchPlaybackEnabled, setWatchPlaybackEnabled] = useState(false);
+  const watchVideoRef = useRef<HTMLVideoElement | null>(null);
+  const lastWatchSyncAt = useRef(0);
   const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);
   const [voiceRoomType, setVoiceRoomType] = useState<'voice' | 'video'>('voice');
   const [remoteVideoStreams, setRemoteVideoStreams] = useState<Record<string, MediaStream>>({});
@@ -190,6 +201,47 @@ function App() {
     if (listeningEnabled && musicRoom.is_playing && audio.paused) void audio.play().catch(() => setListeningEnabled(false));
     if (listeningEnabled && !musicRoom.is_playing && !audio.paused) audio.pause();
   }, [musicRoom, listeningEnabled, user?.id]);
+
+
+  useEffect(() => {
+    if (!watchRoomCode || !user) return;
+    let cancelled = false;
+    let inFlight = false;
+    setWatchLoading(true); setWatchError('');
+    const refresh = async (join = false) => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
+      try {
+        if (join) {
+          const joined = await fetch(`/api/watch/parties/${encodeURIComponent(watchRoomCode)}/join`, { method: 'POST', credentials: 'include' });
+          if (!joined.ok) throw new Error(joined.status === 404 ? 'That watch party does not exist.' : 'Could not join this watch party.');
+        }
+        const response = await fetch(`/api/watch/parties/${encodeURIComponent(watchRoomCode)}`, { credentials: 'include', cache: 'no-store' });
+        const data = await response.json() as { room?: WatchParty; error?: string };
+        if (!response.ok || !data.room) throw new Error(data.error === 'ROOM_ACCESS_REQUIRED' ? 'Join the watch party first.' : 'Could not load this watch party.');
+        if (!cancelled) {
+          setWatchRoom(data.room); setWatchError('');
+          const next = new URL(window.location.href); next.searchParams.set('watch', watchRoomCode); window.history.replaceState({}, '', next);
+        }
+      } catch (error) {
+        if (!cancelled) setWatchError(error instanceof Error ? error.message : 'Could not connect to watch party.');
+      } finally { inFlight = false; if (!cancelled) setWatchLoading(false); }
+    };
+    void refresh(true);
+    const interval = window.setInterval(() => void refresh(false), 2200);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [watchRoomCode, user?.id]);
+
+  useEffect(() => {
+    const video = watchVideoRef.current;
+    if (!video || !watchRoom || watchRoom.owner_user_id === user?.id) return;
+    const target = watchRoom.playback_position_seconds + (watchRoom.is_playing ? Math.max(0, (Date.now() - Date.parse(watchRoom.updated_at)) / 1000) : 0);
+    if (Number.isFinite(target) && Math.abs(video.currentTime - target) > 2) {
+      try { video.currentTime = target; } catch { /* wait for media metadata */ }
+    }
+    if (watchPlaybackEnabled && watchRoom.is_playing && video.paused) void video.play().catch(() => setWatchPlaybackEnabled(false));
+    if (watchPlaybackEnabled && !watchRoom.is_playing && !video.paused) video.pause();
+  }, [watchRoom, watchPlaybackEnabled, user?.id]);
 
   useEffect(() => {
     if (!selectedPlaylistId || !user) { setPlaylistTracks([]); return; }
@@ -306,6 +358,39 @@ function App() {
   function leaveListeningRoom() {
     setMusicRoomCode(null); setMusicRoom(null); setListeningEnabled(false);
     const next = new URL(window.location.href); next.searchParams.delete('listen'); window.history.replaceState({}, '', next);
+  }
+
+
+  async function createWatchParty(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setWatchError(''); setWatchLoading(true);
+    try {
+      const response = await fetch('/api/watch/parties', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: watchTitle, video_url: watchVideoUrl }) });
+      const data = await response.json() as { room?: { code: string }; error?: string; message?: string };
+      if (!response.ok || !data.room) throw new Error(data.message || 'Use a direct HTTPS MP4, WebM, or Ogg video URL.');
+      setWatchRoomCode(data.room.code); setWatchRoom(null); setWatchPlaybackEnabled(false);
+    } catch (error) { setWatchError(error instanceof Error ? error.message : 'Could not create watch party.'); }
+    finally { setWatchLoading(false); }
+  }
+
+  function joinWatchParty(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = watchJoinCode.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 10) { setWatchError('Enter the 10-character watch party code.'); return; }
+    setWatchError(''); setWatchRoom(null); setWatchPlaybackEnabled(false); setWatchRoomCode(code);
+  }
+
+  async function updateWatchPlayback(isPlaying: boolean, positionSeconds?: number) {
+    if (!watchRoom || watchRoom.owner_user_id !== user?.id) return;
+    const position = positionSeconds ?? watchVideoRef.current?.currentTime ?? watchRoom.playback_position_seconds;
+    const response = await fetch(`/api/watch/parties/${encodeURIComponent(watchRoom.code)}/state`, { method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ is_playing: isPlaying, position_seconds: position }) });
+    if (!response.ok) setWatchError('Only the host can control shared playback.');
+  }
+
+  async function leaveWatchParty() {
+    if (watchRoomCode) await fetch(`/api/watch/parties/${encodeURIComponent(watchRoomCode)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
+    setWatchRoomCode(null); setWatchRoom(null); setWatchPlaybackEnabled(false);
+    const next = new URL(window.location.href); next.searchParams.delete('watch'); window.history.replaceState({}, '', next);
   }
 
   async function sendVoiceSignal(code: string, toUserId: string, type: VoiceSignal['signal_type'], payload: unknown) {
@@ -812,6 +897,23 @@ function App() {
                 </section>
                 <p className="music-note-disclaimer">Diamond Bot plays direct audio URLs you have permission to use. Streaming providers and protected video links are not direct audio files.</p>
               </>}
+            </section>
+          ) : active === 'Watch parties' ? (
+            <section className="watch-studio">
+              <div className="watch-hero"><div><div className="eyebrow">DIAMOND WATCH · TOGETHER, IN SYNC</div><h2>Same moment.<br/><em>Same room.</em></h2><p>Host a private movie night with a direct video link and share one code. Playback stays synced for everyone in the room.</p></div><img src="/diamond.gif" alt=""/></div>
+              {!user ? <div className="empty-state"><div className="empty-icon">▷</div><h2>Sign in to host a watch party.</h2><p>Your private rooms and invitations are connected to your Diamond Bot account.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : !watchRoomCode ? <div className="watch-entry-grid">
+                <form className="watch-panel" onSubmit={(event) => void createWatchParty(event)}><span className="eyebrow">HOST A ROOM</span><h3>Start movie night</h3><label>Room name<input value={watchTitle} onChange={(event) => setWatchTitle(event.target.value)} maxLength={80} required placeholder="Friday movie night"/></label><label>Direct video URL<input type="url" value={watchVideoUrl} onChange={(event) => setWatchVideoUrl(event.target.value)} required placeholder="https://…/movie.mp4"/></label><button className="primary-button" type="submit" disabled={watchLoading || !watchTitle.trim() || !watchVideoUrl.trim()}>{watchLoading ? 'Creating room…' : '▷ Create watch party'}</button><p className="music-note-disclaimer">For this first version, use a direct HTTPS MP4, WebM, or Ogg video file you have permission to share. YouTube, Netflix, and protected streaming links are not supported as direct video files.</p></form>
+                <form className="watch-panel" onSubmit={joinWatchParty}><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><input value={watchJoinCode} onChange={(event) => setWatchJoinCode(event.target.value.toUpperCase())} maxLength={10} placeholder="10-character code" required/><button className="chat-back-button" type="submit">Join watch party</button><p className="chat-muted">Ask the host to share their private room code or invite link.</p></form>
+              </div> : <section className="watch-live-panel">
+                {watchLoading && !watchRoom ? <p className="chat-muted">Connecting to your watch party…</p> : watchRoom ? <>
+                  <div className="watch-live-heading"><div><span className="eyebrow">PRIVATE WATCH PARTY</span><h3>{watchRoom.title}</h3><p>{watchRoom.participants.length} {watchRoom.participants.length === 1 ? 'person' : 'people'} in the room · {watchRoom.owner_user_id === user.id ? 'You are hosting' : 'Hosted by a community member'}</p></div><div className="watch-room-code"><small>ROOM CODE</small><strong>{watchRoom.code}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?watch=${watchRoom.code}`)}>Copy invite link</button></div></div>
+                  <video ref={watchVideoRef} className="watch-video" src={watchRoom.video_url} playsInline preload="metadata" controls={watchRoom.owner_user_id === user.id} onPlay={() => { if (watchRoom.owner_user_id === user.id) void updateWatchPlayback(true); }} onPause={() => { if (watchRoom.owner_user_id === user.id) void updateWatchPlayback(false); }} onSeeked={() => { if (watchRoom.owner_user_id === user.id && watchVideoRef.current) void updateWatchPlayback(!watchVideoRef.current.paused, watchVideoRef.current.currentTime); }} onTimeUpdate={() => { if (watchRoom.owner_user_id === user.id && watchVideoRef.current && Date.now() - lastWatchSyncAt.current > 4500) { lastWatchSyncAt.current = Date.now(); void updateWatchPlayback(true, watchVideoRef.current.currentTime); } }} />
+                  {watchRoom.owner_user_id !== user.id && <button className="primary-button" onClick={() => { setWatchPlaybackEnabled(true); void watchVideoRef.current?.play().catch(() => setWatchPlaybackEnabled(false)); }}>{watchPlaybackEnabled ? 'Playback enabled' : '▶ Enable synced playback'}</button>}
+                  <div className="watch-participants">{watchRoom.participants.map((person) => <span key={person.user_id}>✧ {person.user_id === user.id ? 'You' : person.name}</span>)}</div>
+                  <div className="voice-controls"><button className="voice-control leave" onClick={() => void leaveWatchParty()}>Leave watch party</button></div>
+                </> : null}
+              </section>}
+              {watchError && <p className="community-error" role="alert">{watchError}</p>}
             </section>
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
