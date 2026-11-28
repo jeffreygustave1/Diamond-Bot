@@ -92,8 +92,3 @@ async function startDiamondFaviconAnimation(): Promise<void> {
 
 void startDiamondFaviconAnimation();
 
-if (import.meta.hot) {
-  import.meta.hot.dispose(() => {
-    if (faviconAnimationTimer !== undefined) window.clearTimeout(faviconAnimationTimer);
-  });
-}
