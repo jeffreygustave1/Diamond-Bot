@@ -242,6 +242,16 @@ jobs:
             -X PATCH "$base/api/music/rooms/$room_token/state" --data '{"is_playing":false,"position_seconds":0}')
           test "$guest_control_code" = "403" || { cat /tmp/music-room-forbidden.json; exit 1; }
 
+          video_room_code=$(curl --silent --show-error --output /tmp/video-room.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms" --data '{"room_type":"video"}')
+          test "$video_room_code" = "201" || { cat /tmp/video-room.json; exit 1; }
+          video_code=$(jq -r '.room.code' /tmp/video-room.json)
+          test "$(jq -r '.room.room_type' /tmp/video-room.json)" = "video"
+          video_join_code=$(curl --silent --show-error --output /tmp/video-join.json --write-out '%{http_code}' \
+            --cookie "$second_jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/voice/rooms/$video_code/join" --data '{"room_type":"video"}')
+          test "$video_join_code" = "200" || { cat /tmp/video-join.json; exit 1; }
           voice_room_code=$(curl --silent --show-error --output /tmp/voice-room.json --write-out '%{http_code}' \
             --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
             -X POST "$base/api/voice/rooms")
@@ -275,7 +285,7 @@ jobs:
             -X POST "$base/api/voice/rooms/$voice_code/leave")
           test "$voice_leave_code" = "200" || { cat /tmp/voice-leave.json; exit 1; }
 
-          echo "Auth, communities, chat, invitations, member roles, music, shared listening and voice room signaling passed."
+          echo "Auth, communities, chat, invitations, member roles, music, shared listening and voice and video room signaling passed."
 
       - name: Show Worker logs on failure
         if: failure()
