@@ -168,7 +168,7 @@ export default {
       const title = typeof payload.title === 'string' ? payload.title.trim() : '';
       let videoUrl: URL;
       try { videoUrl = new URL(typeof payload.video_url === 'string' ? payload.video_url : ''); } catch { return Response.json({ error: 'INVALID_VIDEO_URL' }, { status: 400 }); }
-      const extension = videoUrl.pathname.toLowerCase().match(/\\.(mp4|webm|ogv)$/)?.[1];
+      const extension = videoUrl.pathname.toLowerCase().match(/\.(mp4|webm|ogv)$/)?.[1];
       if (!title || title.length > 80 || videoUrl.protocol !== 'https:' || videoUrl.username || videoUrl.password || !extension) return Response.json({ error: 'INVALID_VIDEO_URL', message: 'Provide a title and a direct HTTPS MP4, WebM, or Ogg video URL.' }, { status: 400 });
       const id = crypto.randomUUID();
       const code = crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
@@ -179,7 +179,7 @@ export default {
       return Response.json({ room: { id, code, owner_user_id: session.user.id, title, video_url: videoUrl.toString() } }, { status: 201, headers: { 'cache-control': 'no-store' } });
     }
 
-    const watchPartyJoinMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/join$/);
+    const watchPartyJoinMatch = url.pathname.match(/^\/api\/watch\/parties\/([A-Za-z0-9]+)\/join$/);
     if (watchPartyJoinMatch && request.method === 'POST') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
@@ -189,7 +189,7 @@ export default {
       return Response.json({ joined: true });
     }
 
-    const watchPartyStateMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/state$/);
+    const watchPartyStateMatch = url.pathname.match(/^\/api\/watch\/parties\/([A-Za-z0-9]+)\/state$/);
     if (watchPartyStateMatch && request.method === 'PATCH') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
@@ -204,7 +204,7 @@ export default {
       return Response.json({ updated: true });
     }
 
-    const watchPartyLeaveMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)\\/leave$/);
+    const watchPartyLeaveMatch = url.pathname.match(/^\/api\/watch\/parties\/([A-Za-z0-9]+)\/leave$/);
     if (watchPartyLeaveMatch && request.method === 'POST') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
@@ -216,7 +216,7 @@ export default {
       return Response.json({ left: true });
     }
 
-    const watchPartyMatch = url.pathname.match(/^\\/api\\/watch\\/parties\\/([A-Za-z0-9]+)$/);
+    const watchPartyMatch = url.pathname.match(/^\/api\/watch\/parties\/([A-Za-z0-9]+)$/);
     if (watchPartyMatch && request.method === 'GET') {
       const session = await auth.api.getSession({ headers: request.headers });
       if (!session) return Response.json({ error: 'UNAUTHORIZED' }, { status: 401 });
