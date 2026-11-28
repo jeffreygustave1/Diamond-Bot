@@ -1,0 +1,104 @@
+name: Diamond Bot local verification
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-auth-smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Create temporary local auth secret
+        run: |
+          printf 'BETTER_AUTH_SECRET=%s\n' "$(openssl rand -hex 32)" > worker/.dev.vars
+
+      - name: Apply migrations to temporary local D1
+        run: npm run db:migrate:local
+
+      - name: Start local Worker
+        run: |
+          npm run dev:api > /tmp/diamond-bot-worker.log 2>&1 &
+          echo $! > /tmp/diamond-bot-worker.pid
+          for attempt in $(seq 1 40); do
+            if curl --silent --fail http://127.0.0.1:8787/api/health; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/diamond-bot-worker.log
+          exit 1
+
+      - name: Test account creation, session, sign-out and sign-in
+        env:
+          TEST_EMAIL: diamond-bot-ci-${{ github.run_id }}-${{ github.run_attempt }}@example.com
+        run: |
+          set -euo pipefail
+          base="http://127.0.0.1:8787"
+          jar="/tmp/diamond-bot-cookies.txt"
+          password="DiamondBot-CI-Password-2026!"
+
+          signup_code=$(curl --silent --show-error --output /tmp/signup.json --write-out '%{http_code}' \
+            --cookie-jar "$jar" --cookie "$jar" \
+            -H 'content-type: application/json' \
+            -X POST "$base/api/auth/sign-up/email" \
+            --data "$(jq -n --arg name 'Diamond Bot CI' --arg email "$TEST_EMAIL" --arg password "$password" '{name:$name,email:$email,password:$password}')")
+          test "$signup_code" = "200" || { cat /tmp/signup.json; exit 1; }
+          jq -e '.user.id and .user.email' /tmp/signup.json
+
+          me_code=$(curl --silent --show-error --output /tmp/me.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/me")
+          test "$me_code" = "200" || { cat /tmp/me.json; exit 1; }
+          jq -e '.user.email and .profile.user_id' /tmp/me.json
+
+          signout_code=$(curl --silent --show-error --output /tmp/signout.json --write-out '%{http_code}' \
+            --cookie "$jar" --cookie-jar "$jar" \
+            -X POST "$base/api/auth/sign-out")
+          test "$signout_code" = "200" || { cat /tmp/signout.json; exit 1; }
+
+          unauthorized_code=$(curl --silent --show-error --output /tmp/unauthorized.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/me")
+          test "$unauthorized_code" = "401"
+
+          signin_code=$(curl --silent --show-error --output /tmp/signin.json --write-out '%{http_code}' \
+            --cookie "$jar" --cookie-jar "$jar" \
+            -H 'content-type: application/json' \
+            -X POST "$base/api/auth/sign-in/email" \
+            --data "$(jq -n --arg email "$TEST_EMAIL" --arg password "$password" '{email:$email,password:$password}')")
+          test "$signin_code" = "200" || { cat /tmp/signin.json; exit 1; }
+
+          signedin_code=$(curl --silent --show-error --output /tmp/signedin.json --write-out '%{http_code}' \
+            --cookie "$jar" "$base/api/me")
+          test "$signedin_code" = "200" || { cat /tmp/signedin.json; exit 1; }
+          jq -e '.user.email' /tmp/signedin.json
+          echo "Account creation, session persistence, sign-out and sign-in passed."
+
+      - name: Show Worker logs on failure
+        if: failure()
+        run: cat /tmp/diamond-bot-worker.log || true
+
+      - name: Stop local Worker
+        if: always()
+        run: |
+          if [ -f /tmp/diamond-bot-worker.pid ]; then
+            kill "$(cat /tmp/diamond-bot-worker.pid)" || true
+          fi
