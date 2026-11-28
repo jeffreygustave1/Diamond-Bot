@@ -72,7 +72,7 @@ function App() {
   const [roomLoading, setRoomLoading] = useState(false);
   const [listeningEnabled, setListeningEnabled] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastRoomSyncAt = useRef(0);\n  const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);\n  const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');\n  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);\n  const [voiceMuted, setVoiceMuted] = useState(false);\n  const [voiceConnecting, setVoiceConnecting] = useState(false);\n  const [voiceError, setVoiceError] = useState('');\n  const [voiceStatus, setVoiceStatus] = useState('');\n  const voiceStreamRef = useRef<MediaStream | null>(null);\n  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());\n  const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());\n  const voiceSignalCursor = useRef(0);
+  const lastRoomSyncAt = useRef(0);\n  const [voiceRoomCode, setVoiceRoomCode] = useState<string | null>(null);\n  const [voiceRoomInput, setVoiceRoomInput] = useState(() => new URLSearchParams(window.location.search).get('voice')?.toUpperCase() || '');\n  const [voiceParticipants, setVoiceParticipants] = useState<VoiceParticipant[]>([]);\n  const [voiceMuted, setVoiceMuted] = useState(false);\n  const [voiceConnecting, setVoiceConnecting] = useState(false);\n  const [voiceError, setVoiceError] = useState('');\n  const [voiceStatus, setVoiceStatus] = useState('');\n  const voiceStreamRef = useRef<MediaStream | null>(null);\n  const voicePeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());\n  const voiceAudioRef = useRef<Map<string, HTMLAudioElement>>(new Map());\n  const voiceSignalCursor = useRef(0);\n  const pendingVoiceIce = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -361,7 +361,7 @@ function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       const response = await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/join`, { method: 'POST', credentials: 'include' });
       const data = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 8-person limit.' : 'Could not join that voice room.');
+      if (!response.ok) throw new Error(data.error === 'ROOM_FULL' ? 'This room has reached its 6-person limit.' : 'Could not join that voice room.');
       voiceStreamRef.current = stream; setVoiceMuted(false); setVoiceRoomCode(code); setVoiceStatus('Microphone connected'); setVoiceConnecting(false);
     } catch (error) {
       voiceStreamRef.current?.getTracks().forEach((track) => track.stop()); voiceStreamRef.current = null;
@@ -374,7 +374,7 @@ function App() {
     if (code) await fetch(`/api/voice/rooms/${encodeURIComponent(code)}/leave`, { method: 'POST', credentials: 'include' }).catch(() => undefined);
     voicePeersRef.current.forEach((_peer, id) => closeVoicePeer(id));
     voiceStreamRef.current?.getTracks().forEach((track) => track.stop());
-    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError('');\n    const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
+    voiceStreamRef.current = null; setVoiceRoomCode(null); setVoiceParticipants([]); setVoiceMuted(false); setVoiceStatus(''); setVoiceError(''); pendingVoiceIce.current.clear();\n    const next = new URL(window.location.href); next.searchParams.delete('voice'); window.history.replaceState({}, '', next);
   }
 
   function toggleVoiceMute() {
@@ -414,6 +414,9 @@ function App() {
             if (!peer) { await connectVoicePeer(voiceRoomCode, sender, false); peer = voicePeersRef.current.get(sender.user_id); }
             if (peer) {
               await peer.setRemoteDescription(signal.payload as RTCSessionDescriptionInit);
+              const queued = pendingVoiceIce.current.get(sender.user_id) || [];
+              pendingVoiceIce.current.delete(sender.user_id);
+              for (const candidate of queued) await peer.addIceCandidate(candidate).catch(() => undefined);
               const answer = await peer.createAnswer(); await peer.setLocalDescription(answer);
               await sendVoiceSignal(voiceRoomCode, sender.user_id, 'answer', peer.localDescription);
             }
@@ -421,7 +424,12 @@ function App() {
             await peer.setRemoteDescription(signal.payload as RTCSessionDescriptionInit);
           } else if (signal.signal_type === 'ice') {
             if (!peer) { await connectVoicePeer(voiceRoomCode, sender, false); peer = voicePeersRef.current.get(sender.user_id); }
-            if (peer) await peer.addIceCandidate(signal.payload as RTCIceCandidateInit).catch(() => undefined);
+            if (peer?.remoteDescription) await peer.addIceCandidate(signal.payload as RTCIceCandidateInit).catch(() => undefined);
+            else {
+              const pending = pendingVoiceIce.current.get(sender.user_id) || [];
+              pending.push(signal.payload as RTCIceCandidateInit);
+              pendingVoiceIce.current.set(sender.user_id, pending);
+            }
           }
         }
         voiceSignalCursor.current = signalData.cursor ?? voiceSignalCursor.current;
@@ -684,12 +692,12 @@ function App() {
             </section>
           ) : active === 'Voice rooms' ? (
             <section className="voice-studio">
-              <div className="voice-hero"><div><span className="eyebrow">DIAMOND VOICE · LIVE CONVERSATIONS</span><h2>Make it a<br/><em>real conversation.</em></h2><p>Start a private room, invite friends with a short code, and talk live. Rooms support up to eight people.</p></div><img src="/diamond.gif" alt=""/></div>
+              <div className="voice-hero"><div><span className="eyebrow">DIAMOND VOICE · LIVE CONVERSATIONS</span><h2>Make it a<br/><em>real conversation.</em></h2><p>Start a private room, invite friends with a short code, and talk live. Rooms support up to six people.</p></div><img src="/diamond.gif" alt=""/></div>
               {!user ? <div className="empty-state"><div className="empty-icon">◉</div><h2>Sign in to use voice rooms.</h2><p>Your microphone is only requested when you choose to join a room.</p><button className="primary-button" onClick={() => setAuthOpen(true)}>Sign in <span>→</span></button></div> : !voiceRoomCode ? <div className="voice-entry-grid">
                 <section className="music-panel"><span className="eyebrow">HOST A ROOM</span><h3>Start a voice room</h3><p className="chat-muted">Create a room and share its invite code with your people.</p><button className="primary-button" onClick={() => void startVoiceRoom()} disabled={voiceConnecting}>{voiceConnecting ? 'Connecting microphone…' : '◉ Start voice room'}</button></section>
                 <section className="music-panel"><span className="eyebrow">JOIN YOUR PEOPLE</span><h3>Enter a room code</h3><form className="music-playlist-form" onSubmit={(event) => void joinVoiceRoom(event)}><input value={voiceRoomInput} onChange={(event) => setVoiceRoomInput(event.target.value.toUpperCase())} maxLength={8} placeholder="8-character code" required/><button className="chat-back-button" type="submit" disabled={voiceConnecting}>Join</button></form><p className="chat-muted">Room codes are private. You need an invitation from the host.</p></section>
               </div> : <section className="voice-live-panel">
-                <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>Diamond Voice</h3><p>{voiceParticipants.length} of 8 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
+                <div className="voice-live-heading"><div><span className="eyebrow">YOU'RE IN A LIVE ROOM</span><h3>Diamond Voice</h3><p>{voiceParticipants.length} of 6 participants</p></div><div className="voice-live-code"><small>ROOM CODE</small><strong>{voiceRoomCode}</strong><button onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?voice=${voiceRoomCode}`)}>Copy invite code</button></div></div>
                 <div className="voice-participants">{voiceParticipants.map((person) => <div className="voice-participant" key={person.user_id}><div className="voice-avatar">{person.image ? <img src={person.image} alt=""/> : (person.name || '?').slice(0,1).toUpperCase()}</div><strong>{person.user_id === user.id ? 'You' : person.name}</strong><small>{person.user_id === user.id ? (voiceMuted ? 'Microphone muted' : 'Your microphone') : 'In the room'}</small></div>)}</div>
                 <div className="voice-controls"><button className={voiceMuted ? 'voice-control muted' : 'voice-control'} onClick={toggleVoiceMute} aria-pressed={voiceMuted}>{voiceMuted ? '♩ Unmute' : '♩ Mute microphone'}</button><button className="voice-control leave" onClick={() => void leaveVoiceRoom()}>Leave room</button></div>
                 <p className="chat-muted">{voiceStatus || 'Connecting your audio…'}</p>
