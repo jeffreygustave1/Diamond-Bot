@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authClient } from './lib/auth-client';
 import { AuthDialog } from './components/AuthDialog';
 import './auth.css';
@@ -12,6 +12,7 @@ type CommunityMember = { user_id: string; role: 'owner' | 'admin' | 'moderator' 
 type CommunityInvite = { id: string; token: string; created_by: string; expires_at: string; created_at: string };
 type MusicTrack = { id: string; title: string; artist: string; audio_url: string; created_at: string };
 type MusicPlaylist = { id: string; name: string; created_at: string };
+type MusicRoom = { id: string; code: string; owner_user_id: string; current_track_id: string; playback_position_seconds: number; is_playing: boolean; updated_at: string; track: MusicTrack; participants: { user_id: string; name: string; image?: string | null }[] };
 
 const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Overview', icon: '⌂', detail: 'Your community, all in one place.' },
@@ -64,6 +65,14 @@ function App() {
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [playlistTracks, setPlaylistTracks] = useState<MusicTrack[]>([]);
   const [musicSaving, setMusicSaving] = useState(false);
+  const [musicRoom, setMusicRoom] = useState<MusicRoom | null>(null);
+  const [musicRoomCode, setMusicRoomCode] = useState<string | null>(() => new URLSearchParams(window.location.search).get('listen')?.toUpperCase() || null);
+  const [roomCodeInput, setRoomCodeInput] = useState('');
+  const [roomError, setRoomError] = useState('');
+  const [roomLoading, setRoomLoading] = useState(false);
+  const [listeningEnabled, setListeningEnabled] = useState(false);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastRoomSyncAt = useRef(0);
   const { data: sessionData, isPending: sessionPending } = authClient.useSession();
   const user = sessionData?.user;
   const current = sections.find((item) => item.label === active)!;
@@ -118,6 +127,49 @@ function App() {
     }).finally(() => { if (!cancelled) setMusicLoading(false); });
     return () => { cancelled = true; };
   }, [active, user?.id]);
+
+  useEffect(() => {
+    if (!musicRoomCode || !user) return;
+    let cancelled = false;
+    let inFlight = false;
+    setRoomLoading(true); setRoomError('');
+    const refreshRoom = async (join = false) => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        if (join) {
+          const joined = await fetch(`/api/music/rooms/${encodeURIComponent(musicRoomCode)}/join`, { method: 'POST', credentials: 'include' });
+          if (!joined.ok) throw new Error(joined.status === 404 ? 'That listening room does not exist.' : 'Could not join this listening room.');
+        }
+        const response = await fetch(`/api/music/rooms/${encodeURIComponent(musicRoomCode)}`, { credentials: 'include', cache: 'no-store' });
+        const data = await response.json() as { room?: Omit<MusicRoom, 'track' | 'participants'>; track?: MusicTrack; participants?: MusicRoom['participants']; error?: string };
+        if (!response.ok || !data.room || !data.track) throw new Error(data.error === 'ROOM_ACCESS_REQUIRED' ? 'Join the room before listening.' : 'Could not load this listening room.');
+        if (!cancelled) {
+          const room = { ...data.room, track: data.track, participants: data.participants || [] } as MusicRoom;
+          setMusicRoom(room); setCurrentTrack(data.track); setRoomError('');
+          if (window.location.search !== `?listen=${encodeURIComponent(musicRoomCode)}`) {
+            const next = new URL(window.location.href); next.searchParams.set('listen', musicRoomCode); window.history.replaceState({}, '', next);
+          }
+        }
+      } catch (error) {
+        if (!cancelled) setRoomError(error instanceof Error ? error.message : 'Could not connect to listening room.');
+      } finally { inFlight = false; if (!cancelled) setRoomLoading(false); }
+    };
+    void refreshRoom(true);
+    const interval = window.setInterval(() => void refreshRoom(false), 2500);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [musicRoomCode, user?.id]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !musicRoom || musicRoom.owner_user_id === user?.id) return;
+    const serverPosition = musicRoom.playback_position_seconds + (musicRoom.is_playing ? Math.max(0, (Date.now() - Date.parse(musicRoom.updated_at)) / 1000) : 0);
+    if (Number.isFinite(serverPosition) && Math.abs(audio.currentTime - serverPosition) > 2.5) {
+      try { audio.currentTime = serverPosition; } catch { /* wait for media metadata */ }
+    }
+    if (listeningEnabled && musicRoom.is_playing && audio.paused) void audio.play().catch(() => setListeningEnabled(false));
+    if (listeningEnabled && !musicRoom.is_playing && !audio.paused) audio.pause();
+  }, [musicRoom, listeningEnabled, user?.id]);
 
   useEffect(() => {
     if (!selectedPlaylistId || !user) { setPlaylistTracks([]); return; }
@@ -203,6 +255,38 @@ function App() {
     const interval = window.setInterval(() => { void refreshMessages(); }, 4000);
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [selectedChannelId, user?.id]);
+
+  async function createListeningRoom(track: MusicTrack) {
+    setRoomError('');
+    try {
+      const response = await fetch('/api/music/rooms', { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ track_id: track.id }) });
+      const data = await response.json() as { room?: { code: string }; error?: string };
+      if (!response.ok || !data.room) throw new Error('Could not create listening room.');
+      setMusicRoomCode(data.room.code); setMusicRoom(null); setListeningEnabled(false);
+    } catch (error) { setRoomError(error instanceof Error ? error.message : 'Could not create listening room.'); }
+  }
+
+  async function joinListeningRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = roomCodeInput.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length !== 12) { setRoomError('Enter the 12-character room code.'); return; }
+    setRoomError(''); setMusicRoomCode(code); setMusicRoom(null); setListeningEnabled(false);
+  }
+
+  async function updateRoomPlayback(isPlaying: boolean, positionSeconds?: number) {
+    if (!musicRoom || musicRoom.owner_user_id !== user?.id) return;
+    const position = positionSeconds ?? audioRef.current?.currentTime ?? musicRoom.playback_position_seconds;
+    const response = await fetch(`/api/music/rooms/${encodeURIComponent(musicRoom.code)}/state`, {
+      method: 'PATCH', credentials: 'include', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ is_playing: isPlaying, position_seconds: position }),
+    });
+    if (!response.ok) setRoomError('Only the room host can control shared playback.');
+  }
+
+  function leaveListeningRoom() {
+    setMusicRoomCode(null); setMusicRoom(null); setListeningEnabled(false);
+    const next = new URL(window.location.href); next.searchParams.delete('listen'); window.history.replaceState({}, '', next);
+  }
 
   async function addMusicTrack(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setMusicSaving(true); setMusicError('');
@@ -463,7 +547,7 @@ function App() {
                       <label>Direct audio URL<input type="url" value={trackUrl} onChange={(event) => setTrackUrl(event.target.value)} placeholder="https://…/track.mp3" required/></label>
                       <button className="primary-button" type="submit" disabled={musicSaving || !trackTitle.trim() || !trackUrl.trim()}>{musicSaving ? 'Saving…' : '＋ Add to library'}</button>
                     </form>
-                    {musicLoading ? <div className="community-empty">Loading your library…</div> : <div className="music-track-list">{musicTracks.map((track) => <div className={`music-track-row ${currentTrack?.id === track.id ? 'playing' : ''}`} key={track.id}><button className="music-track-main" onClick={() => { setCurrentTrack(track); setMusicQueue((queue) => queue.filter((item) => item.id !== track.id)); }}><span className="music-note">♫</span><span><strong>{track.title}</strong><small>{track.artist || 'Unknown artist'}</small></span></button><button className="music-small-action" onClick={() => enqueueTrack(track)} aria-label={`Add ${track.title} to queue`}>＋ Queue</button>{selectedPlaylistId && <button className="music-small-action" onClick={() => void addTrackToPlaylist(track)}>＋ Playlist</button>}</div>)}</div>}
+                    {musicLoading ? <div className="community-empty">Loading your library…</div> : <div className="music-track-list">{musicTracks.map((track) => <div className={`music-track-row ${currentTrack?.id === track.id ? 'playing' : ''}`} key={track.id}><button className="music-track-main" onClick={() => { setCurrentTrack(track); setMusicQueue((queue) => queue.filter((item) => item.id !== track.id)); }}><span className="music-note">♫</span><span><strong>{track.title}</strong><small>{track.artist || 'Unknown artist'}</small></span></button><button className="music-small-action" onClick={() => enqueueTrack(track)} aria-label={`Add ${track.title} to queue`}>＋ Queue</button><button className="music-small-action" onClick={() => void createListeningRoom(track)}>♫ Start room</button>{selectedPlaylistId && <button className="music-small-action" onClick={() => void addTrackToPlaylist(track)}>＋ Playlist</button>}</div>)}</div>}
                   </section>
                   <section className="music-panel">
                     <div className="music-panel-heading"><div><span className="eyebrow">YOUR MIXES</span><h3>Playlists</h3></div><span>{musicPlaylists.length} PLAYLISTS</span></div>
@@ -472,9 +556,19 @@ function App() {
                     {selectedPlaylistId && <div className="music-selected-playlist"><div className="management-subhead">{musicPlaylists.find((item) => item.id === selectedPlaylistId)?.name || 'PLAYLIST'}</div>{playlistTracks.length ? playlistTracks.map((track) => <button key={track.id} onClick={() => setCurrentTrack(track)}>{track.title} <span>▶</span></button>) : <p className="chat-muted">No tracks in this playlist yet. Add one from your library.</p>}</div>}
                   </section>
                 </div>
+                <section className="music-room-panel">
+                  <div className="music-room-heading"><div><span className="eyebrow">LISTEN TOGETHER</span><h3>Shared listening room</h3><p>Bring friends into the same room and keep playback in sync.</p></div><span className="music-room-gem">✧</span></div>
+                  {!musicRoomCode ? <form className="music-room-join" onSubmit={(event) => void joinListeningRoom(event)}><input value={roomCodeInput} onChange={(event) => setRoomCodeInput(event.target.value.toUpperCase())} maxLength={12} placeholder="Enter a 12-character room code"/><button className="chat-back-button" type="submit">Join room</button></form> : <div className="music-room-live">
+                    <div><span className="eyebrow">ROOM CODE</span><strong>{musicRoomCode}</strong><small>{musicRoom?.participants.length ?? 0} listening {musicRoom?.participants.length === 1 ? 'member' : 'members'}</small></div>
+                    <div className="music-room-actions"><button className="music-small-action" onClick={() => void navigator.clipboard.writeText(`${window.location.origin}/?listen=${musicRoomCode}`)}>Copy invite link</button><button className="music-small-action" onClick={leaveListeningRoom}>Leave room</button></div>
+                    {roomLoading && <span className="chat-muted">Connecting…</span>}
+                  </div>}
+                  {roomError && <p className="community-error" role="alert">{roomError}</p>}
+                  {musicRoom && <div className="music-room-now"><span className="music-note">♫</span><div><strong>{musicRoom.track.title}</strong><small>{musicRoom.track.artist || 'Unknown artist'} · {musicRoom.owner_user_id === user?.id ? 'You are hosting' : 'Hosted listening session'}</small></div>{musicRoom.owner_user_id !== user?.id && <button className="music-small-action" onClick={() => { setListeningEnabled(true); void audioRef.current?.play().catch(() => setRoomError('Tap play in your browser to start listening.')); }}>Listen here</button>}</div>}
+                </section>
                 <section className="music-player">
-                  <div className="music-player-copy"><span className="eyebrow">NOW PLAYING</span><strong>{currentTrack?.title || 'Choose a track to begin'}</strong><small>{currentTrack?.artist || 'Diamond Bot Music'}</small></div>
-                  {currentTrack ? <audio controls preload="none" src={currentTrack.audio_url} onEnded={playNextTrack}/> : <div className="music-player-idle">Your player is ready when you are.</div>}
+                  <div className="music-player-copy"><span className="eyebrow">{musicRoom ? 'SHARED NOW PLAYING' : 'NOW PLAYING'}</span><strong>{musicRoom?.track.title || currentTrack?.title || 'Choose a track to begin'}</strong><small>{musicRoom?.track.artist || currentTrack?.artist || 'Diamond Bot Music'}</small></div>
+                  {(musicRoom?.track || currentTrack) ? <audio ref={audioRef} controls={!musicRoom || musicRoom.owner_user_id === user?.id} preload="none" src={(musicRoom?.track || currentTrack)!.audio_url} onEnded={() => { if (!musicRoom) playNextTrack(); }} onPlay={() => { if (musicRoom?.owner_user_id === user?.id) void updateRoomPlayback(true); }} onPause={() => { if (musicRoom?.owner_user_id === user?.id) void updateRoomPlayback(false); }} onSeeked={() => { if (musicRoom?.owner_user_id === user?.id && audioRef.current) void updateRoomPlayback(!audioRef.current.paused, audioRef.current.currentTime); }} onTimeUpdate={() => { if (musicRoom?.owner_user_id === user?.id && audioRef.current && Date.now() - lastRoomSyncAt.current > 5000) { lastRoomSyncAt.current = Date.now(); void updateRoomPlayback(true, audioRef.current.currentTime); } }} /> : <div className="music-player-idle">Your player is ready when you are.</div>}
                   <div className="music-queue"><span>UP NEXT · {musicQueue.length}</span>{musicQueue.slice(0,4).map((track) => <button key={track.id} onClick={() => { setCurrentTrack(track); setMusicQueue((queue) => queue.filter((item) => item.id !== track.id)); }}>{track.title} <small>▶</small></button>)}</div>
                 </section>
                 <p className="music-note-disclaimer">Diamond Bot plays direct audio URLs you have permission to use. Streaming providers and protected video links are not direct audio files.</p>
