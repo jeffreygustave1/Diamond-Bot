@@ -79,6 +79,29 @@ function App() {
     return () => { cancelled = true; };
   }, [selectedChannelId, user?.id]);
 
+  // Keep an open channel in sync with other members without requiring a paid realtime service.
+  useEffect(() => {
+    if (!selectedChannelId || !user) return;
+    let cancelled = false;
+    let inFlight = false;
+    const refreshMessages = async () => {
+      if (cancelled || inFlight || document.visibilityState === 'hidden') return;
+      inFlight = true;
+      try {
+        const response = await fetch(`/api/channels/${encodeURIComponent(selectedChannelId)}/messages`, { credentials: 'include' });
+        if (!response.ok) throw new Error('Message refresh failed.');
+        const data = await response.json() as { messages: Message[] };
+        if (!cancelled) setMessages(data.messages);
+      } catch {
+        // Keep the last successful conversation visible during a temporary connection issue.
+      } finally {
+        inFlight = false;
+      }
+    };
+    const interval = window.setInterval(() => { void refreshMessages(); }, 4000);
+    return () => { cancelled = true; window.clearInterval(interval); };
+  }, [selectedChannelId, user?.id]);
+
   async function sendMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const body = messageDraft.trim();
@@ -173,7 +196,7 @@ function App() {
                       <div className="chat-workspace-head"><button className="chat-back-button" onClick={() => { setSelectedCommunityId(null); setSelectedChannelId(null); }}>← Your communities</button><div><h2>{communities.find((item) => item.id === selectedCommunityId)?.name}</h2><p>Community conversation space</p></div></div>
                       <div className="chat-layout">
                         <aside className="channel-rail"><div className="channel-rail-title">CHANNELS</div>{channels.map((channel) => <button key={channel.id} className={`channel-choice ${selectedChannelId === channel.id ? 'selected' : ''}`} onClick={() => setSelectedChannelId(channel.id)}># {channel.name}</button>)}{!channels.length && !chatLoading && <p className="chat-muted">No channels yet.</p>}</aside>
-                        <section className="message-panel"><div className="message-panel-head"><strong># {channels.find((item) => item.id === selectedChannelId)?.name || 'general'}</strong><span>Community chat</span></div>
+                        <section className="message-panel"><div className="message-panel-head"><strong># {channels.find((item) => item.id === selectedChannelId)?.name || 'general'}</strong><span>Live updates · 4 sec</span></div>
                           <div className="message-list">{chatLoading ? <div className="chat-muted">Loading conversation…</div> : messages.length ? messages.map((message) => <article className="message-row" key={message.id}><img src={message.author_image || '/diamond.gif'} alt=""/><div><div className="message-meta"><strong>{message.author_name}</strong><time>{new Date(message.created_at).toLocaleString()}</time></div><p>{message.body}</p></div></article>) : <div className="chat-empty"><span>✧</span><strong>It's quiet in here.</strong><p>Send the first message to get the conversation started.</p></div>}</div>
                           {chatError && <p className="community-error chat-error" role="alert">{chatError}</p>}
                           <form className="message-composer" onSubmit={(event) => void sendMessage(event)}><input value={messageDraft} onChange={(event) => setMessageDraft(event.target.value)} maxLength={10000} placeholder={`Message #${channels.find((item) => item.id === selectedChannelId)?.name || 'general'}`} disabled={!selectedChannelId || messageSending}/><button type="submit" disabled={!messageDraft.trim() || !selectedChannelId || messageSending}>{messageSending ? 'Sending…' : 'Send'} <span>↑</span></button></form>
