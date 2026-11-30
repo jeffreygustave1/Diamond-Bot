@@ -113,7 +113,9 @@
       if (!response.ok) throw new Error(data.message || 'Could not send your message.');
       conversationId = data.conversation_id;
       try { sessionStorage.setItem(storageKey, conversationId); } catch {}
-      const reply = data.messages?.[1]?.body || 'Message received.';\n      addMessage('assistant', reply);\n      lastSeenMessageIds.add('assistant:' + reply);
+      const reply = data.messages?.[1]?.body || 'Message received.';
+      addMessage('assistant', reply);
+      lastSeenMessageIds.add('assistant:' + reply);
     } catch (cause) {
       error.textContent = cause instanceof Error ? cause.message : 'Could not send your message.';
     } finally {
@@ -121,7 +123,8 @@
       input.focus();
     }
   });
-  window.setInterval(() => { void refreshConversation(); }, 4000);\n  load().catch((cause) => {
+  window.setInterval(() => { void refreshConversation(); }, 4000);
+  load().catch((cause) => {
     error.textContent = cause instanceof Error ? cause.message : 'Diamond Bot could not load.';
     launcher.title = 'Diamond Bot is not available on this website';
   });
