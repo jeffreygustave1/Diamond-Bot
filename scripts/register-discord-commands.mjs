@@ -1,6 +1,6 @@
 const applicationId = process.env.DISCORD_APPLICATION_ID;
 const botToken = process.env.DISCORD_BOT_TOKEN;
-if (!applicationId || !/^\\d{17,20}$/.test(applicationId)) throw new Error('Set DISCORD_APPLICATION_ID from the Discord Developer Portal.');
+if (!applicationId || !/^\d{17,20}$/.test(applicationId)) throw new Error('Set DISCORD_APPLICATION_ID from the Discord Developer Portal.');
 if (!botToken) throw new Error('Set DISCORD_BOT_TOKEN in a secure shell environment. Never commit or paste it into chat.');
 
 const command = {
