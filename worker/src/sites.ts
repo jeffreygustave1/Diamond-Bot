@@ -77,8 +77,14 @@ export async function handleSiteRoutes(
 
   const siteIdMatch = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})(?:\/(rotate-key))?$/i);
   if (url.pathname !== '/api/sites' && !siteIdMatch) return null;
-  if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(request.method) && !(siteIdMatch?.[2] && request.method === 'POST')) {
-    return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET, POST, PATCH, DELETE' });
+  if (
+    (url.pathname === '/api/sites' && !['GET', 'POST'].includes(request.method)) ||
+    (siteIdMatch && siteIdMatch[2] === 'rotate-key' && request.method !== 'POST') ||
+    (siteIdMatch && !siteIdMatch[2] && !['PATCH', 'DELETE'].includes(request.method))
+  ) {
+    return json({ error: 'METHOD_NOT_ALLOWED' }, 405, {
+      allow: url.pathname === '/api/sites' ? 'GET, POST' : siteIdMatch?.[2] ? 'POST' : 'PATCH, DELETE',
+    });
   }
 
   const ownerId = await getOwnerId();
