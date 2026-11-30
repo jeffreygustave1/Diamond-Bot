@@ -86,7 +86,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
     try {
       const response = await fetch(`/api/sites/${encodeURIComponent(site.id)}/rotate-key`, { method: 'POST', credentials: 'include' });
       const data = await response.json() as { public_site_key?: string; error?: string };
-      if (!response.ok || !data.public_site_key) throw new Error('Could not rotate this site's key.');
+      if (!response.ok || !data.public_site_key) throw new Error("Could not rotate this site key.");
       setKeyNotice({ siteName: site.name, key: data.public_site_key });
       setNotice('The previous key is invalid. Update the installation with this replacement key.');
       await loadSites();
