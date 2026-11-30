@@ -38,9 +38,15 @@ export async function handleWidgetRoutes(request: Request, env: WidgetEnv): Prom
   if (url.pathname !== '/api/widget/messages') return null;
   const origin = request.headers.get('Origin') ?? '';
   if (request.method === 'OPTIONS') {
-    const key = url.searchParams.get('site_key') ?? '';
-    const site = await getSite(db, key, origin);
-    return site ? new Response(null, { status: 204, headers: cors(origin) }) : json({ error: 'SITE_ORIGIN_NOT_ALLOWED' }, 403);
+    // Browsers do not include the POST body (where the public key lives) in preflight.
+    // Authorize the exact registered origin first; the actual GET/POST validates the key.
+    if (!origin) return json({ error: 'SITE_ORIGIN_NOT_ALLOWED' }, 403);
+    const registered = await db.prepare(
+      'SELECT id FROM bot_sites WHERE origin = ? AND is_enabled = 1 LIMIT 1',
+    ).bind(origin).first();
+    return registered
+      ? new Response(null, { status: 204, headers: cors(origin) })
+      : json({ error: 'SITE_ORIGIN_NOT_ALLOWED' }, 403);
   }
   if (!['GET', 'POST'].includes(request.method)) return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET, POST, OPTIONS' });
 
