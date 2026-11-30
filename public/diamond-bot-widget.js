@@ -57,7 +57,6 @@
     launcher.style.display = open ? 'none' : 'block';
     if (open) input.focus();
   };
-  let pollHandle = 0;
   let lastSeenMessageIds = new Set();
   const refreshConversation = async () => {
     if (!conversationId || !panel.classList.contains('open')) return;
@@ -69,10 +68,10 @@
         const id = message.id || (message.role + ':' + message.created_at + ':' + message.body);
         if (lastSeenMessageIds.has(id)) return;
         lastSeenMessageIds.add(id);
-        if (message.role === 'assistant' || message.role === 'visitor') {
-          const existingVisitorEcho = message.role === 'visitor' && [...messages.children].some((node) => node.classList.contains('visitor') && node.textContent === message.body);
-          if (!existingVisitorEcho) addMessage(message.role, message.body);
-          else if (message.id) lastSeenMessageIds.add(id);
+        if (message.role === 'assistant' || message.role === 'visitor' || message.role === 'owner') {
+          const bubbleRole = message.role === 'visitor' ? 'visitor' : 'assistant';
+          const alreadyVisible = [...messages.children].some((node) => node.classList.contains(bubbleRole) && node.textContent === message.body);
+          if (!alreadyVisible) addMessage(bubbleRole, message.body);
         }
       });
     } catch {}
@@ -122,7 +121,7 @@
       input.focus();
     }
   });
-  pollHandle = window.setInterval(() => { void refreshConversation(); }, 4000);\n  load().catch((cause) => {
+  window.setInterval(() => { void refreshConversation(); }, 4000);\n  load().catch((cause) => {
     error.textContent = cause instanceof Error ? cause.message : 'Diamond Bot could not load.';
     launcher.title = 'Diamond Bot is not available on this website';
   });

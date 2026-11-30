@@ -14,7 +14,7 @@ type Site = {
 
 type SiteKeyNotice = { siteName: string; key: string };
 type Conversation = { id: string; created_at: string; last_message: string | null; visitor_message_count: number };
-type InboxMessage = { id: string; role: 'visitor' | 'assistant'; body: string; created_at: string };
+type InboxMessage = { id: string; role: 'visitor' | 'assistant' | 'owner'; body: string; created_at: string };
 
 type Props = { signedIn: boolean; onSignIn: () => void };
 
@@ -97,7 +97,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ message }),
       });
-      const data = await response.json() as { message?: InboxMessage; message?: string; error?: string };
+      const data = await response.json() as { message?: InboxMessage | string; error?: string };
       if (!response.ok || !data.message || typeof data.message === 'string') throw new Error(typeof data.message === 'string' ? data.message : 'Could not send your reply.');
       setInboxMessages((current) => [...current, data.message as InboxMessage]);
       setReplyText('');
@@ -223,7 +223,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
           {inboxSite === site.id && <div className="site-inbox">
             <div className="site-inbox-heading"><strong>Visitor conversations</strong><button onClick={() => void openInbox(site)}>Refresh</button></div>
             {inboxLoading && !activeConversation ? <p className="chat-muted">Loading inbox…</p> : conversations.length ? <div className="site-inbox-list">{conversations.map((conversation) => <button className={activeConversation === conversation.id ? 'active' : ''} key={conversation.id} onClick={() => void openConversation(site.id, conversation.id)}><strong>{conversation.last_message || 'New conversation'}</strong><small>{conversation.visitor_message_count} visitor messages · {new Date(conversation.created_at + 'Z').toLocaleString()}</small></button>)}</div> : <p className="chat-muted">No visitor conversations yet.</p>}
-            {activeConversation && <div className="site-inbox-thread"><strong>Conversation</strong>{inboxLoading ? <p>Loading messages…</p> : inboxMessages.map((message) => <div className={'site-inbox-message ' + message.role} key={message.id}><small>{message.role === 'visitor' ? 'VISITOR' : 'OWNER / DIAMOND BOT'}</small><p>{message.body}</p></div>)}<form className="site-inbox-reply" onSubmit={(event) => { event.preventDefault(); void sendOwnerReply(site.id); }}><textarea value={replyText} onChange={(event) => setReplyText(event.target.value)} maxLength={2000} rows={3} placeholder="Reply to this visitor…" aria-label="Reply to visitor" required/><button type="submit" disabled={replySending || !replyText.trim()}>{replySending ? 'Sending…' : 'Send reply'}</button></form></div>}
+            {activeConversation && <div className="site-inbox-thread"><strong>Conversation</strong>{inboxLoading ? <p>Loading messages…</p> : inboxMessages.map((message) => <div className={'site-inbox-message ' + message.role} key={message.id}><small>{message.role === 'visitor' ? 'VISITOR' : message.role === 'owner' ? 'WEBSITE OWNER' : 'DIAMOND BOT'}</small><p>{message.body}</p></div>)}<form className="site-inbox-reply" onSubmit={(event) => { event.preventDefault(); void sendOwnerReply(site.id); }}><textarea value={replyText} onChange={(event) => setReplyText(event.target.value)} maxLength={2000} rows={3} placeholder="Reply to this visitor…" aria-label="Reply to visitor" required/><button type="submit" disabled={replySending || !replyText.trim()}>{replySending ? 'Sending…' : 'Send reply'}</button></form></div>}
           </div>}
         </article>)}</div> : <div className="sites-empty compact"><span className="sites-icon">✧</span><strong>No websites registered yet.</strong><p>Your first installation will appear here.</p></div>}
       </section>
