@@ -44,7 +44,12 @@ jobs:
 
       - name: Start local Worker
         run: |
-          npm run dev:api > /tmp/diamond-bot-worker.log 2>&1 &
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          const config = readFileSync('worker/wrangler.toml', 'utf8').replace(/\\n\\[ai\\]\\nbinding = "AI"\\s*$/, '\\n');
+          writeFileSync('worker/wrangler.test.toml', config);
+          NODE
+          npx wrangler dev --config worker/wrangler.test.toml > /tmp/diamond-bot-worker.log 2>&1 &
           echo $! > /tmp/diamond-bot-worker.pid
           for attempt in $(seq 1 40); do
             if curl --silent --fail http://127.0.0.1:8787/api/health; then
