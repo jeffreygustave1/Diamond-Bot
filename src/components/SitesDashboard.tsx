@@ -34,7 +34,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState('');
   const [inboxMessages, setInboxMessages] = useState<InboxMessage[]>([]);
-  const [inboxLoading, setInboxLoading] = useState(false);
+  const [inboxLoading, setInboxLoading] = useState(false);\n  const [replyText, setReplyText] = useState('');\n  const [replySending, setReplySending] = useState(false);
 
   async function loadSites() {
     setLoading(true);
@@ -84,6 +84,27 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load this conversation.');
     } finally { setInboxLoading(false); }
+  }
+
+  async function sendOwnerReply(siteId: string) {
+    const message = replyText.trim();
+    if (!activeConversation || !message || replySending) return;
+    setReplySending(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/sites/${encodeURIComponent(siteId)}/conversations/${encodeURIComponent(activeConversation)}/messages`, {
+        method: 'POST', credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message }),
+      });
+      const data = await response.json() as { message?: InboxMessage; message?: string; error?: string };
+      if (!response.ok || !data.message || typeof data.message === 'string') throw new Error(typeof data.message === 'string' ? data.message : 'Could not send your reply.');
+      setInboxMessages((current) => [...current, data.message as InboxMessage]);
+      setReplyText('');
+      setConversations((current) => current.map((item) => item.id === activeConversation ? { ...item, last_message: message } : item));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not send your reply.');
+    } finally { setReplySending(false); }
   }
 
   async function createSite(event: FormEvent<HTMLFormElement>) {
@@ -202,7 +223,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
           {inboxSite === site.id && <div className="site-inbox">
             <div className="site-inbox-heading"><strong>Visitor conversations</strong><button onClick={() => void openInbox(site)}>Refresh</button></div>
             {inboxLoading && !activeConversation ? <p className="chat-muted">Loading inbox…</p> : conversations.length ? <div className="site-inbox-list">{conversations.map((conversation) => <button className={activeConversation === conversation.id ? 'active' : ''} key={conversation.id} onClick={() => void openConversation(site.id, conversation.id)}><strong>{conversation.last_message || 'New conversation'}</strong><small>{conversation.visitor_message_count} visitor messages · {new Date(conversation.created_at + 'Z').toLocaleString()}</small></button>)}</div> : <p className="chat-muted">No visitor conversations yet.</p>}
-            {activeConversation && <div className="site-inbox-thread"><strong>Conversation</strong>{inboxLoading ? <p>Loading messages…</p> : inboxMessages.map((message) => <div className={'site-inbox-message ' + message.role} key={message.id}><small>{message.role === 'visitor' ? 'VISITOR' : 'DIAMOND BOT'}</small><p>{message.body}</p></div>)}</div>}
+            {activeConversation && <div className="site-inbox-thread"><strong>Conversation</strong>{inboxLoading ? <p>Loading messages…</p> : inboxMessages.map((message) => <div className={'site-inbox-message ' + message.role} key={message.id}><small>{message.role === 'visitor' ? 'VISITOR' : 'OWNER / DIAMOND BOT'}</small><p>{message.body}</p></div>)}<form className="site-inbox-reply" onSubmit={(event) => { event.preventDefault(); void sendOwnerReply(site.id); }}><textarea value={replyText} onChange={(event) => setReplyText(event.target.value)} maxLength={2000} rows={3} placeholder="Reply to this visitor…" aria-label="Reply to visitor" required/><button type="submit" disabled={replySending || !replyText.trim()}>{replySending ? 'Sending…' : 'Send reply'}</button></form></div>}
           </div>}
         </article>)}</div> : <div className="sites-empty compact"><span className="sites-icon">✧</span><strong>No websites registered yet.</strong><p>Your first installation will appear here.</p></div>}
       </section>

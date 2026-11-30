@@ -76,7 +76,7 @@ export async function handleSiteRoutes(
   }
 
   const inboxMatch = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})\/conversations(?:\/([0-9a-f-]{36})\/messages)?$/i);
-  if (inboxMatch && ['GET'].includes(request.method)) {
+  if (inboxMatch && ['GET', 'POST'].includes(request.method)) {
     const ownerId = await getOwnerId();
     if (!ownerId) return json({ error: 'UNAUTHORIZED' }, 401);
     const siteId = inboxMatch[1];
@@ -89,6 +89,17 @@ export async function handleSiteRoutes(
         'SELECT id, created_at FROM bot_widget_conversations WHERE id = ? AND site_id = ?',
       ).bind(conversationId, siteId).first();
       if (!conversation) return json({ error: 'NOT_FOUND' }, 404);
+      if (request.method === 'POST') {
+        let payload: { message?: unknown };
+        try { payload = await request.json() as typeof payload; }
+        catch { return json({ error: 'INVALID_JSON' }, 400); }
+        const message = typeof payload.message === 'string' ? payload.message.trim() : '';
+        if (!message || message.length > 2000) return json({ error: 'INVALID_MESSAGE', message: 'Replies must contain 1–2,000 characters.' }, 400);
+        const id = crypto.randomUUID();
+        await db.prepare('INSERT INTO bot_widget_messages (id, conversation_id, role, body) VALUES (?, ?, ?, ?)')
+          .bind(id, conversationId, 'assistant', message).run();
+        return json({ message: { id, role: 'assistant', body: message, created_at: new Date().toISOString() } }, 201);
+      }
       const result = await db.prepare(
         'SELECT id, role, body, created_at FROM bot_widget_messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 100',
       ).bind(conversationId).all();

@@ -27,7 +27,7 @@
     <section class="panel" role="dialog" aria-label="Diamond Bot chat" aria-modal="false">
       <header class="head"><div><div class="brand">◇ Diamond Bot</div><div class="sub">Website assistant</div></div><button class="close" type="button" aria-label="Close chat">×</button></header>
       <div class="messages" aria-live="polite"></div>
-      <div class="notice">Preview mode · Automated AI answers are not connected yet.</div>
+      <div class="notice">Diamond Bot · Website support chat</div>
       <div class="error" role="status"></div>
       <form class="form"><input class="input" maxlength="2000" placeholder="Write a message…" aria-label="Write a message" required><button class="send" type="submit">Send</button></form>
     </section>
@@ -57,6 +57,26 @@
     launcher.style.display = open ? 'none' : 'block';
     if (open) input.focus();
   };
+  let pollHandle = 0;
+  let lastSeenMessageIds = new Set();
+  const refreshConversation = async () => {
+    if (!conversationId || !panel.classList.contains('open')) return;
+    try {
+      const response = await fetch(api + '/api/widget/messages?site_key=' + encodeURIComponent(siteKey) + '&conversation_id=' + encodeURIComponent(conversationId), { cache: 'no-store' });
+      if (!response.ok) return;
+      const saved = await response.json();
+      (saved.messages || []).forEach((message) => {
+        const id = message.id || (message.role + ':' + message.created_at + ':' + message.body);
+        if (lastSeenMessageIds.has(id)) return;
+        lastSeenMessageIds.add(id);
+        if (message.role === 'assistant' || message.role === 'visitor') {
+          const existingVisitorEcho = message.role === 'visitor' && [...messages.children].some((node) => node.classList.contains('visitor') && node.textContent === message.body);
+          if (!existingVisitorEcho) addMessage(message.role, message.body);
+          else if (message.id) lastSeenMessageIds.add(id);
+        }
+      });
+    } catch {}
+  };
   launcher.addEventListener('click', () => setOpen(true));
   close.addEventListener('click', () => setOpen(false));
   const load = async () => {
@@ -72,7 +92,7 @@
       if (history.ok) {
         const saved = await history.json();
         messages.textContent = '';
-        (saved.messages || []).forEach((message) => addMessage(message.role, message.body));
+        (saved.messages || []).forEach((message) => { addMessage(message.role, message.body); lastSeenMessageIds.add(message.id || (message.role + ':' + message.created_at + ':' + message.body)); });
       }
     }
   };
@@ -94,7 +114,7 @@
       if (!response.ok) throw new Error(data.message || 'Could not send your message.');
       conversationId = data.conversation_id;
       try { sessionStorage.setItem(storageKey, conversationId); } catch {}
-      addMessage('assistant', data.messages?.[1]?.body || 'Message received.');
+      const reply = data.messages?.[1]?.body || 'Message received.';\n      addMessage('assistant', reply);\n      lastSeenMessageIds.add('assistant:' + reply);
     } catch (cause) {
       error.textContent = cause instanceof Error ? cause.message : 'Could not send your message.';
     } finally {
@@ -102,7 +122,7 @@
       input.focus();
     }
   });
-  load().catch((cause) => {
+  pollHandle = window.setInterval(() => { void refreshConversation(); }, 4000);\n  load().catch((cause) => {
     error.textContent = cause instanceof Error ? cause.message : 'Diamond Bot could not load.';
     launcher.title = 'Diamond Bot is not available on this website';
   });
