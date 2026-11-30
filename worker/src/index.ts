@@ -80,9 +80,15 @@ export default {
       if (interaction.type !== 2 || interaction.data?.name !== 'diamond') return discordEphemeral('Unknown Diamond Bot command. Try /diamond help.');
       const subcommand = interaction.data.options?.find((option) => option.type === 1)?.name ?? 'help';
       const website = env.APP_ORIGIN.replace(/\/$/, '');
-      if (subcommand === 'status') return discordEphemeral('💎 Diamond Bot Discord connection is responding.\nWebsite: ' + website);
-      if (subcommand === 'website') return discordEphemeral('Open Diamond Bot: ' + website);
-      return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\n'));
+      if (subcommand === 'status') return discordEphemeral('💎 DIAMOND API is responding.\\nWebsite: ' + website);
+      if (subcommand === 'website') return discordEphemeral('Open DIAMOND: ' + website);
+      if (subcommand === 'watch-catalog') {
+        const catalog = getWatchCatalog();
+        const featured = catalog.featured.map((item) => '• ' + item.title).join('\\n') || '• No seasonal collection featured today.';
+        const celebrations = catalog.celebrations.map((item) => '• ' + item.title + ' — ' + (item.active ? 'active today' : 'May 18')).join('\\n');
+        return discordEphemeral(['💎 **DIAMOND Watch — ' + catalog.season + '**', '**Featured collections**', featured, '', '**Celebrations**', celebrations, '', 'Catalog collections are categories; movie playback requires an authorized video source.'].join('\\n'));
+      }
+      return discordEphemeral(['💎 **DIAMOND commands**', '/diamond status — check the API.', '/diamond website — open the platform.', '/diamond watch-catalog — seasonal collections and celebrations.', '/diamond help — show this help.'].join('\\n'));
     }
     const widgetResponse = await handleWidgetRoutes(request, env);
     if (widgetResponse) return widgetResponse;
