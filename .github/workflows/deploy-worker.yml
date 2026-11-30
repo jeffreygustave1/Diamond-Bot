@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   deploy-worker:
-    if: ${{ inputs.confirm_deploy == 'DEPLOY' }}
+    if: ${{ github.event_name == 'push' || inputs.confirm_deploy == 'DEPLOY' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
