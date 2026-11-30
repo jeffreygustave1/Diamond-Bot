@@ -179,6 +179,17 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
     }
   }
 
+  async function copyInstallSnippet() {
+    if (!keyNotice) return;
+    const snippet = '<script src="https://diamond-bot.pages.dev/diamond-bot-widget.js" data-site-key="' + keyNotice.key + '" defer></script>';
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setNotice('Website installation snippet copied. Paste it before your website closing body tag.');
+    } catch {
+      setError('Clipboard access was blocked. Select and copy the installation snippet manually.');
+    }
+  }
+
   async function copyKey() {
     if (!keyNotice) return;
     try {
@@ -198,14 +209,14 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
 
   return <section className="sites-dashboard">
     <div className="sites-hero"><span className="eyebrow">DIAMOND BOT · WEBSITE INTEGRATIONS</span><h2>One bot.<br/><em>Every website.</em></h2><p>Give each website its own installation and settings. Your sites stay separated under your account.</p></div>
-    <div className="sites-status-strip"><span className="sites-status-dot"/><span>Website installation API</span><small>Initial setup · More integration features coming next</small></div>
+    <div className="sites-status-strip"><span className="sites-status-dot"/><span>Website chat installation</span><small>Register → copy snippet → paste into your site</small></div>
     {error && <p className="community-error" role="alert">{error}</p>}
     {notice && <p className="sites-notice" role="status">{notice}</p>}
     {keyNotice && <section className="site-key-card">
       <div><span className="eyebrow">SAVE THIS PUBLIC SITE KEY</span><h3>{keyNotice.siteName}</h3><p>This key identifies the website installation. It is not an admin password, but copy it now because the full value is shown only once.</p></div>
       <code>{keyNotice.key}</code>
       <p>Paste this one-line snippet into your website just before its closing &lt;/body&gt; tag:</p>
-      <code className="widget-install-code">{'<script src="https://diamond-bot.pages.dev/diamond-bot-widget.js" data-site-key="' + keyNotice.key + '" defer></script>'}</code>
+      <code className="widget-install-code">{'<script src="https://diamond-bot.pages.dev/diamond-bot-widget.js" data-site-key="' + keyNotice.key + '" defer></script>'}</code>\n      <div className="site-key-actions"><button className="primary-button" onClick={() => void copyInstallSnippet()}>Copy install snippet</button></div>
       <div className="site-key-actions"><button className="primary-button" onClick={() => void copyKey()}>Copy public key</button><button className="text-button" onClick={() => setKeyNotice(null)}>Dismiss</button></div>
     </section>}
     <div className="sites-content-grid">

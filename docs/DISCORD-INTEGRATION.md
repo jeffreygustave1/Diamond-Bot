@@ -1,32 +1,43 @@
-# Discord integration (slash-command foundation)
+# Discord server installation
 
-Diamond Bot uses Discord's HTTP interactions endpoint for its first integration stage. This avoids a permanent Gateway connection and does not request message-content, member, or presence privileged intents.
+The API currently has a signed Discord interactions endpoint and a basic `/diamond` slash command. The Discord application itself still needs to be created/configured and the live handshake verified. Once that one-time setup is complete, server owners can install Diamond Bot using an OAuth2 invite link.
 
-## Implemented
-- POST /api/discord/interactions validates Discord Ed25519 signatures against the raw request body.
-- Missing/invalid signatures and timestamps more than five minutes from now are rejected.
-- Signed Discord PING requests receive the required PONG.
-- The /diamond command provides help, status, and website subcommands. Replies are ephemeral.
-- The runtime handler needs the Discord application public key, not a bot token.
-- Community linking, membership synchronization, message relaying, and voice integration are not enabled yet.
+## One-time application setup
 
-## Configure the Discord application later
-1. Create an application in the Discord Developer Portal: https://discord.com/developers/applications
-2. Copy its Application ID and Public Key. Never share or commit a bot token.
-3. Configure DISCORD_PUBLIC_KEY as a Cloudflare Worker variable and set APP_ORIGIN to the eventual Diamond Bot website origin.
-4. Set the Interactions Endpoint URL to https://YOUR-API-HOST/api/discord/interactions. Discord sends a signed PING to validate it.
-5. When ready to register commands, set DISCORD_APPLICATION_ID and DISCORD_BOT_TOKEN in a secure local environment and run node scripts/register-discord-commands.mjs.
-6. Install the application to the target server with only the required command scope. The initial slash-command stage does not need Administrator or channel permissions.
+1. Open the [Discord Developer Portal](https://discord.com/developers/applications) and create an application named **Diamond Bot** (or select the existing Diamond Bot application if one already exists).
+2. In **General Information**, copy the **Application ID** and **Public Key**.
+3. In **Bot**, add a bot user and reset/copy its token. Treat the token like a password: never paste it into ChatGPT, source code, screenshots, or frontend environment variables.
+4. Under **Installation**, enable **Guild Install** and add the `bot` and `applications.commands` scopes. The initial slash-command-only version needs no Administrator permission and no message-content, members, or presence privileged intents.
+5. Configure the production Worker variable `DISCORD_PUBLIC_KEY` with the application's Public Key. Keep the production API endpoint as:
+   `https://diamond-bot-api.jeffreygustave1.workers.dev/api/discord/interactions`
+6. In **General Information → Interactions Endpoint URL**, enter that URL and save. Discord must accept its signed PING/PONG validation.
+7. Register the global slash command by running the repository helper from a secure local shell:
+   ```sh
+   DISCORD_APPLICATION_ID="YOUR_APPLICATION_ID" DISCORD_BOT_TOKEN="YOUR_BOT_TOKEN" node scripts/register-discord-commands.mjs
+   ```
+   Do not commit a `.env` file containing the token. The helper replaces the global `/diamond` command definition.
 
-Do not install it in THE AGENTS until the production endpoint is deployed, the Developer Portal handshake succeeds, and command registration is verified.
+## Server invite link
 
-## Command registration
-The helper uses Discord API v10 and replaces the global /diamond command definition. It requires DISCORD_APPLICATION_ID and DISCORD_BOT_TOKEN in the shell environment. Keep the token in a secret manager; never put it in frontend variables, repository files, screenshots, or chat.
+After the application exists, replace `APPLICATION_ID` in this URL with its numeric Application ID:
 
-## Automated verification
-GitHub Actions creates a temporary Ed25519 key pair for each run and tests PING, all three slash-command replies, invalid signatures, and stale timestamps against the local Worker. The private key exists only on the CI runner.
+```
+https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot%20applications.commands&permissions=0
+```
 
-## Official Discord references
-- https://docs.discord.com/developers/interactions/overview
+Open the resulting link, choose the target server, review the requested scopes, and authorize. The first version responds to `/diamond help`, `/diamond status`, and `/diamond website`.
+
+## Current boundaries
+
+This first Discord release is a slash-command integration only. It does not yet relay server chat messages, synchronize Discord membership with Diamond Bot accounts, or support voice/video. Do not request Administrator or privileged gateway intents for the current feature set. Verify the application endpoint and command registration before inviting external servers.
+
+## Automated tests
+
+GitHub Actions tests signed PING, the slash-command replies, invalid signatures, and stale timestamps using temporary test keys. These tests do not substitute for creating and validating the real Discord application.
+
+## Official references
+
+- https://discord.com/developers/applications
+- https://docs.discord.com/developers/platform/oauth2-and-permissions
 - https://docs.discord.com/developers/interactions/receiving-and-responding
 - https://docs.discord.com/developers/interactions/application-commands
