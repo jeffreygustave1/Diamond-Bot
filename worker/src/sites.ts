@@ -75,7 +75,7 @@ export async function handleSiteRoutes(
     return json({ site: { name: site.name, welcome_message: site.welcome_message, theme_color: site.theme_color } }, 200, widgetCors(origin));
   }
 
-  const inboxMatch = url.pathname.match(/^\\/api\\/sites\\/([0-9a-f-]{36})\\/conversations(?:\\/([0-9a-f-]{36})\\/messages)?$/i);
+  const inboxMatch = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})\/conversations(?:\/([0-9a-f-]{36})\/messages)?$/i);
   if (inboxMatch && ['GET'].includes(request.method)) {
     const ownerId = await getOwnerId();
     if (!ownerId) return json({ error: 'UNAUTHORIZED' }, 401);
@@ -103,7 +103,7 @@ export async function handleSiteRoutes(
     ).bind(siteId).all();
     return json({ conversations: result.results });
   }
-  if (url.pathname.match(/^\\/api\\/sites\\/[0-9a-f-]{36}\\/conversations(?:\\/[^/]+\\/messages)?$/i) && request.method !== 'GET') {
+  if (url.pathname.match(/^\/api\/sites\/[0-9a-f-]{36}\/conversations(?:\/[^/]+\/messages)?$/i) && request.method !== 'GET') {
     return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET' });
   }
 
