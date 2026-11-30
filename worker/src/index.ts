@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth';
+import { handleSiteRoutes } from './sites';
 
 interface Env {
   DB: D1Database;
@@ -73,6 +74,11 @@ export default {
       return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\n'));
     }
     const auth = createAuth(env);
+    const siteResponse = await handleSiteRoutes(request, env.DB, async () => {
+      const session = await auth.api.getSession({ headers: request.headers });
+      return session?.user.id ?? null;
+    });
+    if (siteResponse) return siteResponse;
     if (url.pathname.startsWith('/api/auth/')) {
       return auth.handler(request);
     }
