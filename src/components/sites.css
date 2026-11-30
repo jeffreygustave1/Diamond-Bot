@@ -67,3 +67,5 @@
 .site-inbox-reply textarea:focus{border-color:#6799e9}
 .site-inbox-reply button{justify-self:end;padding:9px 14px;border:1px solid rgba(130,161,209,.28);border-radius:9px;background:#1d4ed8;color:#fff;font-size:12px;font-weight:650}
 .site-inbox-reply button:disabled{opacity:.5;cursor:wait}
+
+.site-inbox-message.owner{border-left:2px solid #60a5fa;background:rgba(37,99,235,.08)}

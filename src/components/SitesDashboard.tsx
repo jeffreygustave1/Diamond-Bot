@@ -230,6 +230,6 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
         </article>)}</div> : <div className="sites-empty compact"><span className="sites-icon">✧</span><strong>No websites registered yet.</strong><p>Your first installation will appear here.</p></div>}
       </section>
     </div>
-    <div className="sites-next-step"><strong>Widget status</strong><p>The embeddable chat panel and conversation storage are being introduced. The current widget clearly identifies that its AI response engine is not connected yet; do not present it to visitors as a fully AI-powered support agent.</p></div>
+    <div className="sites-next-step"><strong>Widget status</strong><p>The website chat widget supports AI-assisted visitor replies, saved conversation history, and direct owner replies from this inbox. Visitor chats refresh automatically while open.</p></div>
   </section>;
 }

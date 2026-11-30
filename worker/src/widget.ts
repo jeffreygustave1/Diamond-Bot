@@ -113,7 +113,7 @@ export async function handleWidgetRoutes(request: Request, env: WidgetEnv): Prom
     const messages = [
       { role: 'system' as const, content: `You are Diamond Bot, a helpful website support assistant for "${site.name}". Answer clearly and politely. You represent this website, not Diamond Bot itself. If the visitor asks about prices, policies, products, availability, or other facts not present in the conversation, say you do not have that information and invite them to contact the website owner. Never invent policies, prices, promises, or contact details. Keep replies concise and safe.` },
       ...history.results.reverse().map((item) => ({
-        role: (item.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
+        role: (item.role === 'assistant' || item.role === 'owner' ? 'assistant' : 'user') as 'assistant' | 'user',
         content: item.body.slice(0, 1500),
       })),
     ];
