@@ -13,6 +13,19 @@ This Worker owns Diamond Bot authentication and application APIs. It is separate
 
 The health endpoint is `GET /api/health`. Better Auth endpoints are mounted at `/api/auth/*`; the signed-in account endpoint is `GET /api/me`.
 
+## Website installation API (source implemented; not deployed)
+
+Apply migration `0008_multi_tenant_sites.sql` before using these routes. All `/api/sites` management routes require a signed-in Diamond Bot account and are scoped to that account:
+
+- `POST /api/sites` with `{ "name": "My site", "origin": "https://example.com" }` creates an installation. The response includes `public_site_key` exactly once; copy it immediately.
+- `GET /api/sites` lists only the current account's installations and never returns full keys.
+- `PATCH /api/sites/:siteId` updates the name, origin, welcome message, theme color, or enabled state.
+- `DELETE /api/sites/:siteId` disables the installation.
+- `POST /api/sites/:siteId/rotate-key` invalidates the old key and returns a replacement once.
+- `GET /api/widget/config?site_key=...` returns public display settings only when the browser `Origin` exactly matches the registered origin.
+
+Public site keys are not private credentials. Only their SHA-256 hashes are stored. The current configuration endpoint is read-only; chat conversations, message sending, the embeddable widget, domain verification, rate limits/quotas, and AI replies are not implemented yet. Do not deploy this as a public chat service until those controls are complete and the API is tested.
+
 ## Before deployment
 
 - Create a dedicated D1 database named `diamond-bot-db` in the Cloudflare account that will host Diamond Bot. Do not reuse Diamond Lounge's database.
