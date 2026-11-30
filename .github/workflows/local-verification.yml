@@ -46,7 +46,7 @@ jobs:
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync, writeFileSync } from 'node:fs';
-          const config = readFileSync('worker/wrangler.toml', 'utf8').replace(/\\n\\[ai\\]\\nbinding = "AI"\\s*$/, '\\n');
+          const config = readFileSync('worker/wrangler.toml', 'utf8').replace(/\n\[ai\]\nbinding = "AI"\s*$/, '\n');
           writeFileSync('worker/wrangler.test.toml', config);
           NODE
           npx wrangler dev --config worker/wrangler.test.toml > /tmp/diamond-bot-worker.log 2>&1 &
