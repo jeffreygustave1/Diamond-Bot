@@ -34,7 +34,9 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversation, setActiveConversation] = useState('');
   const [inboxMessages, setInboxMessages] = useState<InboxMessage[]>([]);
-  const [inboxLoading, setInboxLoading] = useState(false);\n  const [replyText, setReplyText] = useState('');\n  const [replySending, setReplySending] = useState(false);
+  const [inboxLoading, setInboxLoading] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replySending, setReplySending] = useState(false);
 
   async function loadSites() {
     setLoading(true);
