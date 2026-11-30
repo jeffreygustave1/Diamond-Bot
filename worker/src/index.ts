@@ -56,7 +56,11 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === '/api/health') {
       return Response.json({ ok: true, service: 'diamond-bot-api' }, {
-        headers: { 'cache-control': 'no-store' },
+        headers: {
+          'cache-control': 'no-store',
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET, OPTIONS',
+        },
       });
     }
 
