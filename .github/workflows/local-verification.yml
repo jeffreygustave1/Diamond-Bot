@@ -336,7 +336,52 @@ jobs:
           watch_closed_code=$(curl --silent --show-error --output /tmp/watch-closed.json --write-out '%{http_code}' \
             --cookie "$second_jar" "$base/api/watch/parties/$watch_code")
           test "$watch_closed_code" = "404"
-          echo "Auth, communities, chat, invitations, member roles, music, shared listening, voice, video and watch-party sync passed."
+          site_create_code=$(curl --silent --show-error --output /tmp/site-create.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/sites" --data '{"name":"CI Test Website","origin":"https://site-one.example","welcome_message":"Welcome to the test site!","theme_color":"#1d4ed8"}')
+          test "$site_create_code" = "201" || { cat /tmp/site-create.json; exit 1; }
+          site_id=$(jq -r '.site.id' /tmp/site-create.json)
+          site_key=$(jq -r '.public_site_key' /tmp/site-create.json)
+          test "$(jq -r '.site.name' /tmp/site-create.json)" = "CI Test Website"
+          test "${site_key#db_site_}" != "$site_key"
+          site_list_code=$(curl --silent --show-error --output /tmp/site-list.json --write-out '%{http_code}' --cookie "$jar" "$base/api/sites")
+          test "$site_list_code" = "200" || { cat /tmp/site-list.json; exit 1; }
+          jq -e --arg id "$site_id" '.sites | length == 1 and .[0].id == $id and .[0].name == "CI Test Website" and (.[0] | has("public_key_hash") | not)' /tmp/site-list.json
+          widget_config_code=$(curl --silent --show-error --output /tmp/widget-config.json --write-out '%{http_code}' \
+            -H 'origin: https://site-one.example' "$base/api/widget/config?site_key=$site_key")
+          test "$widget_config_code" = "200" || { cat /tmp/widget-config.json; exit 1; }
+          jq -e '.site.name == "CI Test Website" and .site.welcome_message == "Welcome to the test site!" and .site.theme_color == "#1d4ed8"' /tmp/widget-config.json
+          wrong_origin_code=$(curl --silent --show-error --output /tmp/widget-wrong-origin.json --write-out '%{http_code}' \
+            -H 'origin: https://attacker.example' "$base/api/widget/config?site_key=$site_key")
+          test "$wrong_origin_code" = "403" || { cat /tmp/widget-wrong-origin.json; exit 1; }
+          second_site_list_code=$(curl --silent --show-error --output /tmp/second-site-list.json --write-out '%{http_code}' --cookie "$second_jar" "$base/api/sites")
+          test "$second_site_list_code" = "200" || { cat /tmp/second-site-list.json; exit 1; }
+          jq -e '.sites | length == 0' /tmp/second-site-list.json
+          site_patch_code=$(curl --silent --show-error --output /tmp/site-patch.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'content-type: application/json' -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X PATCH "$base/api/sites/$site_id" --data '{"name":"Updated CI Site","theme_color":"#60a5fa"}')
+          test "$site_patch_code" = "200" || { cat /tmp/site-patch.json; exit 1; }
+          rotate_code=$(curl --silent --show-error --output /tmp/site-rotate.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X POST "$base/api/sites/$site_id/rotate-key")
+          test "$rotate_code" = "200" || { cat /tmp/site-rotate.json; exit 1; }
+          rotated_key=$(jq -r '.public_site_key' /tmp/site-rotate.json)
+          old_key_code=$(curl --silent --show-error --output /tmp/widget-old-key.json --write-out '%{http_code}' \
+            -H 'origin: https://site-one.example' "$base/api/widget/config?site_key=$site_key")
+          test "$old_key_code" = "403"
+          rotated_key_code=$(curl --silent --show-error --output /tmp/widget-rotated-key.json --write-out '%{http_code}' \
+            -H 'origin: https://site-one.example' "$base/api/widget/config?site_key=$rotated_key")
+          test "$rotated_key_code" = "200" || { cat /tmp/widget-rotated-key.json; exit 1; }
+          site_disable_code=$(curl --silent --show-error --output /tmp/site-disable.json --write-out '%{http_code}' \
+            --cookie "$jar" -H 'origin: http://localhost:5173' -H 'referer: http://localhost:5173/' \
+            -X DELETE "$base/api/sites/$site_id")
+          test "$site_disable_code" = "200" || { cat /tmp/site-disable.json; exit 1; }
+          disabled_widget_code=$(curl --silent --show-error --output /tmp/widget-disabled.json --write-out '%{http_code}' \
+            -H 'origin: https://site-one.example' "$base/api/widget/config?site_key=$rotated_key")
+          test "$disabled_widget_code" = "403"
+          unauthenticated_sites_code=$(curl --silent --show-error --output /tmp/sites-unauthorized.json --write-out '%{http_code}' "$base/api/sites")
+          test "$unauthenticated_sites_code" = "401"
+          echo "Auth, communities, chat, invitations, member roles, music, shared listening, voice, video, watch parties and multi-tenant site isolation passed."
 
       - name: Show Worker logs on failure
         if: failure()
