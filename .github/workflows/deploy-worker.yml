@@ -1,6 +1,8 @@
 name: Diamond Bot production deployment
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       confirm_deploy:
