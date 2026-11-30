@@ -55,11 +55,16 @@
   const setOpen = (open) => {
     panel.classList.toggle('open', open);
     launcher.style.display = open ? 'none' : 'block';
-    if (open) input.focus();
+    if (open) {
+      input.focus();
+      void refreshConversation();
+    }
   };
   let lastSeenMessageIds = new Set();
+  let refreshInFlight = false;
   const refreshConversation = async () => {
-    if (!conversationId || !panel.classList.contains('open')) return;
+    if (!conversationId || !panel.classList.contains('open') || refreshInFlight) return;
+    refreshInFlight = true;
     try {
       const response = await fetch(api + '/api/widget/messages?site_key=' + encodeURIComponent(siteKey) + '&conversation_id=' + encodeURIComponent(conversationId), { cache: 'no-store' });
       if (!response.ok) return;
@@ -74,7 +79,9 @@
           if (!alreadyVisible) addMessage(bubbleRole, message.body);
         }
       });
-    } catch {}
+    } catch {} finally {
+      refreshInFlight = false;
+    }
   };
   launcher.addEventListener('click', () => setOpen(true));
   close.addEventListener('click', () => setOpen(false));
