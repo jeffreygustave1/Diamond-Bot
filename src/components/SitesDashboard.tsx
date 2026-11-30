@@ -13,6 +13,8 @@ type Site = {
 };
 
 type SiteKeyNotice = { siteName: string; key: string };
+type Conversation = { id: string; created_at: string; last_message: string | null; visitor_message_count: number };
+type InboxMessage = { id: string; role: 'visitor' | 'assistant'; body: string; created_at: string };
 
 type Props = { signedIn: boolean; onSignIn: () => void };
 
@@ -28,6 +30,11 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
   const [origin, setOrigin] = useState('');
   const [welcome, setWelcome] = useState('Hi! How can I help?');
   const [color, setColor] = useState('#2563eb');
+  const [inboxSite, setInboxSite] = useState('');
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversation, setActiveConversation] = useState('');
+  const [inboxMessages, setInboxMessages] = useState<InboxMessage[]>([]);
+  const [inboxLoading, setInboxLoading] = useState(false);
 
   async function loadSites() {
     setLoading(true);
@@ -48,6 +55,36 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
     if (signedIn) void loadSites();
     else setSites([]);
   }, [signedIn]);
+
+  async function openInbox(site: Site) {
+    if (inboxSite === site.id) { setInboxSite(''); setActiveConversation(''); return; }
+    setInboxSite(site.id);
+    setActiveConversation('');
+    setInboxMessages([]);
+    setInboxLoading(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/sites/${encodeURIComponent(site.id)}/conversations`, { credentials: 'include', cache: 'no-store' });
+      const data = await response.json() as { conversations?: Conversation[] };
+      if (!response.ok) throw new Error('Could not load this website inbox.');
+      setConversations(data.conversations || []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load this website inbox.');
+    } finally { setInboxLoading(false); }
+  }
+
+  async function openConversation(siteId: string, conversationId: string) {
+    setActiveConversation(conversationId);
+    setInboxLoading(true);
+    try {
+      const response = await fetch(`/api/sites/${encodeURIComponent(siteId)}/conversations/${encodeURIComponent(conversationId)}/messages`, { credentials: 'include', cache: 'no-store' });
+      const data = await response.json() as { messages?: InboxMessage[] };
+      if (!response.ok) throw new Error('Could not load this conversation.');
+      setInboxMessages(data.messages || []);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not load this conversation.');
+    } finally { setInboxLoading(false); }
+  }
 
   async function createSite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,7 +198,12 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
         <div className="sites-list-heading"><div><span className="eyebrow">YOUR INSTALLATIONS</span><h3>Connected websites</h3></div><span>{sites.length} TOTAL</span></div>
         {loading ? <p className="chat-muted">Loading your websites…</p> : sites.length ? <div className="site-list">{sites.map((site) => <article className="site-row" key={site.id}>
           <div className="site-row-main"><span className="site-favicon">◇</span><div><strong>{site.name}</strong><a href={site.origin} target="_blank" rel="noreferrer">{site.origin}</a><small>Key: {site.public_key_prefix}…</small></div><span className={site.is_enabled ? 'site-state enabled' : 'site-state disabled'}>{site.is_enabled ? 'Enabled' : 'Disabled'}</span></div>
-          <div className="site-row-actions"><button disabled={busySite === site.id} onClick={() => void rotateKey(site)}>Rotate key</button><button disabled={busySite === site.id} onClick={() => void setEnabled(site, !site.is_enabled)}>{site.is_enabled ? 'Disable' : 'Enable'}</button></div>
+          <div className="site-row-actions"><button disabled={busySite === site.id} onClick={() => void rotateKey(site)}>Rotate key</button><button disabled={busySite === site.id} onClick={() => void setEnabled(site, !site.is_enabled)}>{site.is_enabled ? 'Disable' : 'Enable'}</button><button onClick={() => void openInbox(site)}>{inboxSite === site.id ? 'Close inbox' : 'View inbox'}</button></div>
+          {inboxSite === site.id && <div className="site-inbox">
+            <div className="site-inbox-heading"><strong>Visitor conversations</strong><button onClick={() => void openInbox(site)}>Refresh</button></div>
+            {inboxLoading && !activeConversation ? <p className="chat-muted">Loading inbox…</p> : conversations.length ? <div className="site-inbox-list">{conversations.map((conversation) => <button className={activeConversation === conversation.id ? 'active' : ''} key={conversation.id} onClick={() => void openConversation(site.id, conversation.id)}><strong>{conversation.last_message || 'New conversation'}</strong><small>{conversation.visitor_message_count} visitor messages · {new Date(conversation.created_at + 'Z').toLocaleString()}</small></button>)}</div> : <p className="chat-muted">No visitor conversations yet.</p>}
+            {activeConversation && <div className="site-inbox-thread"><strong>Conversation</strong>{inboxLoading ? <p>Loading messages…</p> : inboxMessages.map((message) => <div className={'site-inbox-message ' + message.role} key={message.id}><small>{message.role === 'visitor' ? 'VISITOR' : 'DIAMOND BOT'}</small><p>{message.body}</p></div>)}</div>}
+          </div>}
         </article>)}</div> : <div className="sites-empty compact"><span className="sites-icon">✧</span><strong>No websites registered yet.</strong><p>Your first installation will appear here.</p></div>}
       </section>
     </div>

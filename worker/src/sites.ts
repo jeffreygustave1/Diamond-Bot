@@ -75,6 +75,38 @@ export async function handleSiteRoutes(
     return json({ site: { name: site.name, welcome_message: site.welcome_message, theme_color: site.theme_color } }, 200, widgetCors(origin));
   }
 
+  const inboxMatch = url.pathname.match(/^\\/api\\/sites\\/([0-9a-f-]{36})\\/conversations(?:\\/([0-9a-f-]{36})\\/messages)?$/i);
+  if (inboxMatch && ['GET'].includes(request.method)) {
+    const ownerId = await getOwnerId();
+    if (!ownerId) return json({ error: 'UNAUTHORIZED' }, 401);
+    const siteId = inboxMatch[1];
+    const ownedSite = await db.prepare('SELECT id FROM bot_sites WHERE id = ? AND owner_id = ?')
+      .bind(siteId, ownerId).first();
+    if (!ownedSite) return json({ error: 'NOT_FOUND' }, 404);
+    const conversationId = inboxMatch[2];
+    if (conversationId) {
+      const conversation = await db.prepare(
+        'SELECT id, created_at FROM bot_widget_conversations WHERE id = ? AND site_id = ?',
+      ).bind(conversationId, siteId).first();
+      if (!conversation) return json({ error: 'NOT_FOUND' }, 404);
+      const result = await db.prepare(
+        'SELECT id, role, body, created_at FROM bot_widget_messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 100',
+      ).bind(conversationId).all();
+      return json({ conversation, messages: result.results });
+    }
+    const result = await db.prepare(
+      `SELECT c.id, c.created_at,
+        (SELECT body FROM bot_widget_messages m WHERE m.conversation_id = c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,
+        (SELECT COUNT(*) FROM bot_widget_messages m WHERE m.conversation_id = c.id AND m.role = 'visitor') AS visitor_message_count
+       FROM bot_widget_conversations c WHERE c.site_id = ?
+       ORDER BY c.created_at DESC LIMIT 50`,
+    ).bind(siteId).all();
+    return json({ conversations: result.results });
+  }
+  if (url.pathname.match(/^\\/api\\/sites\\/[0-9a-f-]{36}\\/conversations(?:\\/[^/]+\\/messages)?$/i) && request.method !== 'GET') {
+    return json({ error: 'METHOD_NOT_ALLOWED' }, 405, { allow: 'GET' });
+  }
+
   const siteIdMatch = url.pathname.match(/^\/api\/sites\/([0-9a-f-]{36})(?:\/(rotate-key))?$/i);
   if (url.pathname !== '/api/sites' && !siteIdMatch) return null;
   if (

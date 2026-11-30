@@ -47,3 +47,17 @@
 .sites-next-step p{margin:6px 0 0}
 @media(max-width:850px){.sites-content-grid{grid-template-columns:1fr}.sites-status-strip{flex-wrap:wrap}.sites-status-strip small{width:100%;margin-left:18px}}
 @media(max-width:520px){.sites-hero{padding:24px 21px}.site-create-card,.site-list-card,.site-key-card{padding:17px}.site-row-main{align-items:flex-start;flex-wrap:wrap}.site-state{margin-left:50px}.site-row-actions{justify-content:flex-start}.sites-status-strip small{margin-left:0}}
+
+.site-inbox{margin:14px 0 4px;padding:16px;border:1px solid rgba(120,160,210,.18);border-radius:14px;background:rgba(10,24,42,.35)}
+.site-inbox-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.site-inbox button{cursor:pointer}
+.site-inbox-heading button,.site-inbox-list button{border:1px solid rgba(120,160,210,.2);border-radius:9px;background:rgba(255,255,255,.04);color:inherit;padding:8px 10px}
+.site-inbox-list{display:grid;gap:7px;max-height:260px;overflow:auto}
+.site-inbox-list button{text-align:left;display:grid;gap:4px}
+.site-inbox-list button.active{border-color:#60a5fa;background:rgba(37,99,235,.14)}
+.site-inbox-list small,.site-inbox-message small{opacity:.65;font-size:11px}
+.site-inbox-thread{display:grid;gap:9px;margin-top:14px;padding-top:14px;border-top:1px solid rgba(120,160,210,.18)}
+.site-inbox-message{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.05)}
+.site-inbox-message.visitor{border-left:2px solid #60a5fa}
+.site-inbox-message.assistant{border-left:2px solid rgba(255,255,255,.25)}
+.site-inbox-message p{margin:5px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
