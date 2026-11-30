@@ -35,7 +35,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
     try {
       const response = await fetch('/api/sites', { credentials: 'include', cache: 'no-store' });
       const data = await response.json() as { sites?: Site[]; error?: string };
-      if (!response.ok) throw new Error(data.error === 'UNAUTHORIZED' ? 'Sign in to manage your website installations.' : 'Could not load your websites.');
+      if (!response.ok) throw new Error(response.status === 401 ? 'Sign in to manage your website installations.' : response.status === 404 ? 'The website dashboard is published, but its production API update is still waiting to be deployed.' : 'Could not load your websites.');
       setSites(data.sites || []);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not load your websites.');
@@ -66,6 +66,7 @@ export function SitesDashboard({ signedIn, onSignIn }: Props) {
         body: JSON.stringify({ name, origin: parsed.origin, welcome_message: welcome, theme_color: color }),
       });
       const data = await response.json() as { site?: Site; public_site_key?: string; message?: string; error?: string };
+      if (response.status === 404) throw new Error('The website integrations API is not deployed yet. Complete the production Worker deployment first.');
       if (!response.ok || !data.site || !data.public_site_key) throw new Error(data.message || 'Could not register this website.');
       setKeyNotice({ siteName: data.site.name, key: data.public_site_key });
       setSites((current) => [data.site!, ...current]);
