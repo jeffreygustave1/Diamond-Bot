@@ -68,7 +68,7 @@ export async function handleWidgetRoutes(request: Request, env: WidgetEnv): Prom
       .bind(conversationId, site.id).first();
     if (!conversation) return json({ messages: [] }, 200, cors(origin));
     const result = await db.prepare(
-      'SELECT role, body, created_at FROM bot_widget_messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 50',
+      'SELECT id, role, body, created_at FROM bot_widget_messages WHERE conversation_id = ? ORDER BY created_at ASC LIMIT 50',
     ).bind(conversationId).all<{ role: string; body: string; created_at: string }>();
     return json({ messages: result.results }, 200, cors(origin));
   }
