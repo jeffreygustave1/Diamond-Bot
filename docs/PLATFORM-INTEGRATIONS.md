@@ -14,12 +14,14 @@ Diamond Bot is an independent platform and service. Diamond Lounge is its first-
 
 ## Tenant and security model
 
-Every third-party installation is a tenant (a registered site/application) owned by a Diamond Bot account. A tenant has its own settings, allowed origins, usage counters, rate limits, bot appearance, welcome text, and conversation namespace.
+Every third-party installation is a tenant (a registered site/application) owned by a Diamond Bot account. A tenant has its own settings, one currently configured allowed origin, usage counters, bot appearance, welcome text, and a future conversation namespace. Multiple origins, quotas, and rate limiting remain follow-up work.
 
 - A site key is a public identifier, not a credential. It may appear in browser source and must never authorize administrative actions.
 - Private API credentials are generated only for server-to-server integrations. Store only a cryptographic hash of each secret; show the raw secret once at creation and support rotation/revocation.
 - Every request resolves to exactly one tenant before reading or writing tenant data. All tenant-owned rows carry a tenant/site ID and every query scopes by that ID.
-- Browser widget requests validate the Origin header against that tenant's configured origin allowlist. CORS is not authentication; server-side authorization and rate limits remain mandatory.
+- The current public configuration endpoint validates the browser Origin against the tenant's single configured origin and returns only public display settings. CORS is not authentication; do not use this read-only endpoint as authorization for future write operations.
+- Public site keys are random, tenant-scoped identifiers. The API stores only their SHA-256 hashes and shows the raw key once at creation or rotation.
+- The current usage counter records widget-configuration requests only. It is not a quota or rate limiter.
 - Rate-limit by tenant and visitor/IP, cap request and message sizes, and provide owner-visible usage controls. Add abuse reporting, blocking, and moderation controls before public rollout.
 - Visitors receive opaque, scoped identifiers. Do not expose internal user IDs, private integration secrets, or another tenant's conversation history.
 - Use prepared SQL statements, strict input validation, no-store responses for private data, and explicit retention/deletion controls.
@@ -76,4 +78,4 @@ The first Discord release remains intentionally limited to signed slash-command 
 
 ## Current implementation status
 
-The repository currently has a React/TypeScript website shell, a Cloudflare Worker API scaffold, Better Auth email/password foundations, D1-backed community and media-related schema, and a Discord HTTP interactions handler with automated signature/command tests. The public multi-tenant website widget, tenant management dashboard, public API credentials, domain verification, usage metering, and AI response service are **not implemented yet**. The Discord application has not yet been created or installed. Do not describe the service as production-ready until these pieces are implemented, deployed, and verified.
+The repository currently has a React/TypeScript website shell, a Cloudflare Worker API scaffold, Better Auth email/password foundations, D1-backed community and media-related schema, and a Discord HTTP interactions handler with automated signature/command tests. The first multi-tenant website-registration API and public configuration lookup are implemented in source, with migration `0008_multi_tenant_sites.sql`; they have not yet been deployed or verified by the CI workflow. The public chat widget, tenant dashboard UI, conversation/message APIs, domain verification, rate limiting/quotas, moderation, and AI response service are **not implemented yet**. The Discord application has not yet been created or installed. Do not describe the service as production-ready until these pieces are implemented, deployed, and verified.
