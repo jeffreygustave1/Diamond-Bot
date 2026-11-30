@@ -1,5 +1,6 @@
 import { betterAuth } from 'better-auth';
 import { handleSiteRoutes } from './sites';
+import { handleWidgetRoutes } from './widget';
 
 interface Env {
   DB: D1Database;
@@ -73,6 +74,9 @@ export default {
       if (subcommand === 'website') return discordEphemeral('Open Diamond Bot: ' + website);
       return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\n'));
     }
+    const widgetResponse = await handleWidgetRoutes(request, env.DB);
+    if (widgetResponse) return widgetResponse;
+
     const auth = createAuth(env);
     const siteResponse = await handleSiteRoutes(request, env.DB, async () => {
       const session = await auth.api.getSession({ headers: request.headers });
