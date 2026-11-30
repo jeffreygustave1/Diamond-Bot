@@ -4,7 +4,7 @@ import { AuthDialog } from './components/AuthDialog';
 import { SitesDashboard } from './components/SitesDashboard';
 import './auth.css';
 
-type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Video rooms' | 'Watch parties' | 'Events' | 'Dashboard';
+type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Video rooms' | 'Watch parties' | 'Events' | 'Websites';
 
 type Community = { id: string; name: string; slug: string; description: string; owner_id: string; role: string; created_at?: string };
 type Channel = { id: string; community_id: string; name: string; description: string; channel_type: string; position: number };
@@ -27,7 +27,7 @@ const sections: { label: Section; icon: string; detail: string }[] = [
   { label: 'Video rooms', icon: '▣', detail: 'See your people face to face.' },
   { label: 'Watch parties', icon: '▷', detail: 'Gather around supported video sources.' },
   { label: 'Events', icon: '▦', detail: 'Plan community events and movie nights.' },
-  { label: 'Dashboard', icon: '⚙', detail: 'Community settings and moderation tools.' },
+  { label: 'Websites', icon: '◇', detail: 'Connect and manage your website installations.' },
 ];
 
 function App() {
@@ -790,7 +790,7 @@ function App() {
                 <button className="feature-card" onClick={() => setActive('Messages')}><span className="feature-icon blue">▤</span><strong>Community chat</strong><span>Channels, conversations, and member presence.</span><b>Explore chat <i>↗</i></b></button>
                 <button className="feature-card" onClick={() => setActive('Music')}><span className="feature-icon violet">♫</span><strong>Music rooms</strong><span>Shared listening, playlists, and synchronized queues.</span><b>Explore music <i>↗</i></b></button>
                 <button className="feature-card" onClick={() => setActive('Watch parties')}><span className="feature-icon aqua">▷</span><strong>Watch parties</strong><span>Enjoy supported video together in real time.</span><b>Explore watch parties <i>↗</i></b></button>
-                <button className="feature-card" onClick={() => setActive('Dashboard')}><span className="feature-icon gold">⚙</span><strong>Community tools</strong><span>Welcome flows, roles, moderation, and events.</span><b>Explore tools <i>↗</i></b></button>
+                <button className="feature-card" onClick={() => setActive('Websites')}><span className="feature-icon gold">⚙</span><strong>Website integrations</strong><span>Install Diamond Bot on your own website or web app.</span><b>Explore tools <i>↗</i></b></button>
               </div>
               <div className="bottom-banner"><div><strong>Built for communities of every size.</strong><span>Your space is just getting started.</span></div><span className="banner-sparkle">✧</span></div>
             </>
@@ -916,7 +916,7 @@ function App() {
               </section>}
               {watchError && <p className="community-error" role="alert">{watchError}</p>}
             </section>
-          ) : active === 'Dashboard' ? (
+          ) : active === 'Websites' ? (
             <SitesDashboard signedIn={Boolean(user)} onSignIn={() => setAuthOpen(true)} />
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
