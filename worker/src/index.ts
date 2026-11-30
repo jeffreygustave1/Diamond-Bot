@@ -4,6 +4,7 @@ import { handleWidgetRoutes } from './widget';
 
 interface Env {
   DB: D1Database;
+  AI?: { run(model: string, input: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; max_tokens: number; temperature: number }): Promise<unknown> };
   BETTER_AUTH_SECRET: string;
   APP_ORIGIN: string;
   DISCORD_PUBLIC_KEY?: string;
@@ -74,7 +75,7 @@ export default {
       if (subcommand === 'website') return discordEphemeral('Open Diamond Bot: ' + website);
       return discordEphemeral(['💎 **Diamond Bot commands**', '/diamond status — check the Discord connection.', '/diamond website — get the platform link.', '/diamond help — show this help.', '', 'Community linking and Discord-to-Diamond membership sync are not enabled yet.'].join('\n'));
     }
-    const widgetResponse = await handleWidgetRoutes(request, env.DB);
+    const widgetResponse = await handleWidgetRoutes(request, env);
     if (widgetResponse) return widgetResponse;
 
     const auth = createAuth(env);

@@ -1,4 +1,8 @@
 type Site = { id: string; name: string; origin: string; welcome_message: string; theme_color: string };
+type WidgetEnv = {
+  DB: D1Database;
+  AI?: { run(model: string, input: { messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>; max_tokens: number; temperature: number }): Promise<unknown> };
+};
 
 function json(data: unknown, status = 200, headers?: HeadersInit): Response {
   const result = new Headers(headers);
@@ -28,7 +32,8 @@ async function getSite(db: D1Database, key: string, origin: string): Promise<Sit
   return site?.origin === origin ? site : null;
 }
 
-export async function handleWidgetRoutes(request: Request, db: D1Database): Promise<Response | null> {
+export async function handleWidgetRoutes(request: Request, env: WidgetEnv): Promise<Response | null> {
+  const db = env.DB;
   const url = new URL(request.url);
   if (url.pathname !== '/api/widget/messages') return null;
   const origin = request.headers.get('Origin') ?? '';
@@ -96,20 +101,49 @@ export async function handleWidgetRoutes(request: Request, db: D1Database): Prom
     await db.prepare('INSERT INTO bot_widget_conversations (id, site_id) VALUES (?, ?)').bind(conversationId, site.id).run();
   }
   const visitorMessageId = crypto.randomUUID();
+  await db.prepare('INSERT INTO bot_widget_messages (id, conversation_id, role, body) VALUES (?, ?, ?, ?)')
+    .bind(visitorMessageId, conversationId, 'visitor', message).run();
+
+  let assistantReply = 'I’m sorry, I can’t generate a reply right now. Your message has been saved, and the website owner can still read it.';
+  let assistantMode: 'ai' | 'unavailable' | 'daily_limit' = 'unavailable';
+  if (env.AI) {
+    const history = await db.prepare(
+      'SELECT role, body FROM bot_widget_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 8',
+    ).bind(conversationId).all<{ role: string; body: string }>();
+    const messages = [
+      { role: 'system' as const, content: `You are Diamond Bot, a helpful website support assistant for "${site.name}". Answer clearly and politely. You represent this website, not Diamond Bot itself. If the visitor asks about prices, policies, products, availability, or other facts not present in the conversation, say you do not have that information and invite them to contact the website owner. Never invent policies, prices, promises, or contact details. Keep replies concise and safe.` },
+      ...history.results.reverse().map((item) => ({
+        role: (item.role === 'assistant' ? 'assistant' : 'user') as 'assistant' | 'user',
+        content: item.body.slice(0, 1500),
+      })),
+    ];
+    const inputTokensEstimate = Math.ceil(messages.reduce((sum, item) => sum + item.content.length, 0) / 4) + 100;
+    const reserveNeurons = Math.ceil(inputTokensEstimate * 4.625 / 1000 + 200 * 30.475 / 1000);
+    const budget = await db.prepare(
+      "INSERT INTO bot_widget_ai_usage (site_id, usage_date, reserved_neurons) VALUES (?, ?, ?) ON CONFLICT(site_id, usage_date) DO UPDATE SET reserved_neurons = reserved_neurons + excluded.reserved_neurons WHERE reserved_neurons + excluded.reserved_neurons <= 9000 RETURNING reserved_neurons",
+    ).bind(site.id, today, reserveNeurons).first<{ reserved_neurons: number }>();
+    if (!budget) {
+      assistantReply = 'This website has reached its free daily AI allowance. Please contact the website owner directly, or try again tomorrow.';
+      assistantMode = 'daily_limit';
+    } else {
+      try {
+        const raw = await env.AI.run('@cf/meta/llama-3.2-3b-instruct', { messages, max_tokens: 200, temperature: 0.35 }) as { response?: unknown };
+        const generated = typeof raw?.response === 'string' ? raw.response.trim() : '';
+        if (generated) { assistantReply = generated.slice(0, 2000); assistantMode = 'ai'; }
+      } catch {
+        assistantReply = 'I’m having trouble generating a reply right now. Your message has been saved, and the website owner can still read it.';
+      }
+    }
+  }
   const assistantMessageId = crypto.randomUUID();
-  const assistantReply = 'Thanks for reaching out! Your message has been saved in this conversation. This website’s AI response engine is still being connected, so it cannot answer questions automatically yet.';
-  await db.batch([
-    db.prepare('INSERT INTO bot_widget_messages (id, conversation_id, role, body) VALUES (?, ?, ?, ?)')
-      .bind(visitorMessageId, conversationId, 'visitor', message),
-    db.prepare('INSERT INTO bot_widget_messages (id, conversation_id, role, body) VALUES (?, ?, ?, ?)')
-      .bind(assistantMessageId, conversationId, 'assistant', assistantReply),
-  ]);
+  await db.prepare('INSERT INTO bot_widget_messages (id, conversation_id, role, body) VALUES (?, ?, ?, ?)')
+    .bind(assistantMessageId, conversationId, 'assistant', assistantReply).run();
   return json({
     conversation_id: conversationId,
     messages: [
       { role: 'visitor', body: message },
       { role: 'assistant', body: assistantReply },
     ],
-    assistant_mode: 'setup',
+    assistant_mode: assistantMode,
   }, 201, cors(origin));
 }
