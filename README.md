@@ -19,6 +19,7 @@ The snippet loads `https://diamond-bot.pages.dev/diamond-bot-widget.js`. Public 
 - Responsive embeddable website chat widget.
 - Stored visitor conversations, AI-assisted responses with a shared conservative daily budget, and an owner inbox with direct replies.
 - Discord signed-interaction endpoint and a basic `/diamond` slash-command handler (`help`, `status`, `website`).
+- Optional Windows-hosted Discord voice radio process in [`voice-bot/`](voice-bot/), kept separate from the Cloudflare Worker and website widget.
 
 ## Discord server installation status
 
