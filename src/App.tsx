@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authClient } from './lib/auth-client';
 import { AuthDialog } from './components/AuthDialog';
+import { SitesDashboard } from './components/SitesDashboard';
 import './auth.css';
 
 type Section = 'Overview' | 'Communities' | 'Messages' | 'Music' | 'Voice rooms' | 'Video rooms' | 'Watch parties' | 'Events' | 'Dashboard';
@@ -915,6 +916,8 @@ function App() {
               </section>}
               {watchError && <p className="community-error" role="alert">{watchError}</p>}
             </section>
+          ) : active === 'Dashboard' ? (
+            <SitesDashboard signedIn={Boolean(user)} onSignIn={() => setAuthOpen(true)} />
           ) : (
             <section className="empty-state"><div className="empty-icon">{current.icon}</div><div className="eyebrow">COMING TO DIAMOND BOT</div><h2>{active} is part of the plan.</h2><p>{current.detail} This area is a starting point for the platform build. Its real features will be connected in upcoming development steps.</p><button className="primary-button" onClick={() => setActive('Overview')}>Back to overview <span>→</span></button></section>
           )}
