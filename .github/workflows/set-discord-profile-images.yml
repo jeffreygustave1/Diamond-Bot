@@ -27,9 +27,17 @@ jobs:
         run: |
           test -s public/diamond.gif
           identify public/diamond.gif
-          convert public/diamond.gif -coalesce -resize 1024x1024 -gravity center -background none -extent 1024x1024 -layers Optimize /tmp/diamond-bot-avatar.gif
+          # Coalesce frames for a full-canvas avatar, but do not run -layers Optimize:
+          # that optimization was stripping the source GIF's frame timing.
+          convert public/diamond.gif -coalesce -resize 1024x1024 -gravity center -background none -extent 1024x1024 +repage /tmp/diamond-bot-avatar.gif
           convert "public/diamond.gif[0]" -resize 1024x1024 -gravity center -background none -extent 1024x1024 -strip /tmp/diamond-bot-app-icon.png
-          identify /tmp/diamond-bot-avatar.gif /tmp/diamond-bot-app-icon.png
+          source_frames=$(identify public/diamond.gif | wc -l)
+          output_frames=$(identify /tmp/diamond-bot-avatar.gif | wc -l)
+          test "$source_frames" -gt 1
+          test "$output_frames" -eq "$source_frames"
+          identify -format 'frame=%p delay=%T centiseconds\\n' /tmp/diamond-bot-avatar.gif
+          identify /tmp/diamond-bot-app-icon.png
+          test "$(stat -c%s /tmp/diamond-bot-avatar.gif)" -lt 10000000
 
       - name: Update and verify Discord bot avatar and application icon
         env:
