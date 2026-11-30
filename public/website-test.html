@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diamond Bot · Website Widget Test</title>
+  <style>
+    :root{color-scheme:light; font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+    *{box-sizing:border-box} body{margin:0;min-height:100vh;background:linear-gradient(145deg,#f7fbff,#eaf2ff);color:#19324d;display:grid;place-items:center;padding:24px}
+    main{width:min(680px,100%);background:#fff;border:1px solid #dce8f5;border-radius:24px;padding:clamp(24px,5vw,44px);box-shadow:0 24px 70px #183a6415}
+    .mark{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;background:#eaf2ff;color:#2563eb;font-size:28px}
+    h1{font-size:clamp(26px,5vw,38px);margin:20px 0 8px;letter-spacing:-.04em} p{line-height:1.65;color:#60758d}
+    label{display:block;font-weight:700;font-size:13px;margin:24px 0 8px}
+    input{width:100%;border:1px solid #cddbeb;border-radius:12px;padding:14px;font:inherit;outline:none}
+    input:focus{border-color:#2563eb;box-shadow:0 0 0 3px #2563eb18}
+    button{margin-top:12px;border:0;border-radius:12px;background:#2563eb;color:#fff;padding:13px 18px;font:inherit;font-weight:700;cursor:pointer}
+    button:disabled{opacity:.6;cursor:wait}.note{margin-top:18px;padding:14px 16px;border-radius:12px;background:#f3f7fc;font-size:13px;color:#526a84}
+    .status{min-height:22px;margin-top:12px;font-size:13px;color:#526a84}
+    code{background:#f0f4fa;padding:2px 5px;border-radius:5px;overflow-wrap:anywhere}
+    a{color:#2563eb}
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark">◇</div>
+    <h1>Diamond Bot website test</h1>
+    <p>This is a small independent test page for the embeddable Diamond Bot widget. It runs on the Diamond Bot website origin and does not change your live Diamond Lounge site.</p>
+    <label for="site-key">Public site key</label>
+    <input id="site-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the db_site_… key from your Websites dashboard">
+    <button id="launch" type="button">Load Diamond Bot</button>
+    <div class="status" id="status" role="status" aria-live="polite"></div>
+    <div class="note"><strong>How to test:</strong> Register this exact origin, <code>https://diamond-bot.pages.dev</code>, in your Diamond Bot <a href="/">owner dashboard</a> under <strong>Websites</strong>. Copy the public site key shown once, paste it above, and load the widget. Then send a test message and check the website inbox in your dashboard.</div>
+  </main>
+  <script>
+    const button = document.getElementById('launch');
+    const input = document.getElementById('site-key');
+    const status = document.getElementById('status');
+    button.addEventListener('click', () => {
+      const key = input.value.trim();
+      if (!/^db_site_[A-Za-z0-9_-]{40,60}$/.test(key)) {
+        status.textContent = 'That key does not look valid. Copy the complete public site key from your dashboard.';
+        return;
+      }
+      if (window.__diamondBotWidgetLoaded) {
+        status.textContent = 'The widget is already loaded on this page. Refresh to test a different key.';
+        return;
+      }
+      button.disabled = true;
+      status.textContent = 'Loading Diamond Bot…';
+      const script = document.createElement('script');
+      script.src = 'https://diamond-bot.pages.dev/diamond-bot-widget.js';
+      script.dataset.siteKey = key;
+      script.onload = () => { status.textContent = 'Widget script loaded. Use the diamond button in the bottom-right corner to open the chat.'; button.disabled = false; };
+      script.onerror = () => { status.textContent = 'The widget script could not be loaded. Please try again later.'; button.disabled = false; };
+      document.body.appendChild(script);
+    });
+  </script>
+</body>
+</html>
