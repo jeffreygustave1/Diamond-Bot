@@ -1,6 +1,6 @@
 # Discord server installation
 
-The API currently has a signed Discord interactions endpoint and a basic `/diamond` slash command. The Discord application itself still needs to be created/configured and the live handshake verified. Once that one-time setup is complete, server owners can install Diamond Bot using an OAuth2 invite link.
+The API has a signed Discord interactions endpoint and a basic `/diamond` slash command. An optional, separate Windows-hosted voice process is now provided in [`../voice-bot/`](../voice-bot/). It uses the same Discord bot account but runs locally because Cloudflare Workers do not maintain Discord voice gateway connections.
 
 ## One-time application setup
 
@@ -27,9 +27,13 @@ https://discord.com/oauth2/authorize?client_id=APPLICATION_ID&scope=bot%20applic
 
 Open the resulting link, choose the target server, review the requested scopes, and authorize. The first version responds to `/diamond help`, `/diamond status`, and `/diamond website`.
 
+## Optional voice radio
+
+For always-on voice playback, follow [`../voice-bot/README.md`](../voice-bot/README.md). The voice process runs on the owner's PC and requires the PC to remain awake and online. It needs the bot's Guilds and Guild Voice States gateway intents and only View Channel, Connect, and Speak permissions in the target voice channel. Do not grant Administrator. The current default stream is MUGEN Radio's lofi ambient stream; its stated CC BY-NC 4.0 terms require non-commercial use and attribution.
+
 ## Current boundaries
 
-This first Discord release is a slash-command integration only. It does not yet relay server chat messages, synchronize Discord membership with Diamond Bot accounts, or support voice/video. Do not request Administrator or privileged gateway intents for the current feature set. Verify the application endpoint and command registration before inviting external servers.
+The Cloudflare Worker itself remains slash-command-only; voice playback is handled by the separate local process. The platform still does not relay arbitrary server chat messages or synchronize Discord membership with Diamond Bot accounts.
 
 ## Automated tests
 
