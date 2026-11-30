@@ -41,3 +41,8 @@ GitHub Actions tests signed PING, the slash-command replies, invalid signatures,
 - https://docs.discord.com/developers/platform/oauth2-and-permissions
 - https://docs.discord.com/developers/interactions/receiving-and-responding
 - https://docs.discord.com/developers/interactions/application-commands
+
+
+## Diamond Bot profile images
+
+The repository's `public/diamond.gif` is used for the animated bot avatar. The profile-image workflow prepares a square animated GIF for the bot avatar and a square PNG from the GIF's first frame for the application icon, then updates both through Discord's authenticated API using the `DISCORD_BOT_TOKEN` GitHub Actions secret. It verifies the returned bot avatar hash is animated and that the application icon was saved. The token is never written to logs or repository files.
