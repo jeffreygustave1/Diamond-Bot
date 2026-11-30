@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - "docs/DISCORD-INTEGRATION.md"
+      - ".github/workflows/set-discord-profile-images.yml"
 
 permissions:
   contents: read
