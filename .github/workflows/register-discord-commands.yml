@@ -1,0 +1,24 @@
+name: Register Diamond Bot Discord commands
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Register global slash commands
+        env:
+          DISCORD_APPLICATION_ID: "1576875480575905832"
+          DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+        run: |
+          if [ -z "$DISCORD_BOT_TOKEN" ]; then
+            echo "::error::Add DISCORD_BOT_TOKEN under repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          node scripts/register-discord-commands.mjs
