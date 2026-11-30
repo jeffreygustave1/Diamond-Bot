@@ -13,7 +13,7 @@ type GifDecoder = {
   decompressFrames: (gif: unknown, buildImagePatches: boolean) => GifFrame[];
 };
 
-let faviconAnimationTimer: ReturnType<typeof setTimeout> | undefined;
+let faviconAnimationTimer: number | undefined;
 
 async function startDiamondFaviconAnimation(): Promise<void> {
   const favicon =
