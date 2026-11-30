@@ -120,8 +120,8 @@ export async function handleWidgetRoutes(request: Request, env: WidgetEnv): Prom
     const inputTokensEstimate = Math.ceil(messages.reduce((sum, item) => sum + item.content.length, 0) / 4) + 100;
     const reserveNeurons = Math.ceil(inputTokensEstimate * 4.625 / 1000 + 200 * 30.475 / 1000);
     const budget = await db.prepare(
-      "INSERT INTO bot_widget_ai_usage (site_id, usage_date, reserved_neurons) VALUES (?, ?, ?) ON CONFLICT(site_id, usage_date) DO UPDATE SET reserved_neurons = reserved_neurons + excluded.reserved_neurons WHERE reserved_neurons + excluded.reserved_neurons <= 9000 RETURNING reserved_neurons",
-    ).bind(site.id, today, reserveNeurons).first<{ reserved_neurons: number }>();
+      "INSERT INTO bot_widget_ai_usage (usage_date, reserved_neurons) VALUES (?, ?) ON CONFLICT(usage_date) DO UPDATE SET reserved_neurons = reserved_neurons + excluded.reserved_neurons WHERE reserved_neurons + excluded.reserved_neurons <= 9000 RETURNING reserved_neurons",
+    ).bind(today, reserveNeurons).first<{ reserved_neurons: number }>();
     if (!budget) {
       assistantReply = 'This website has reached its free daily AI allowance. Please contact the website owner directly, or try again tomorrow.';
       assistantMode = 'daily_limit';
