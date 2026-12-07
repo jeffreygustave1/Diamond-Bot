@@ -8,4 +8,4 @@
 .auth-diamond{filter:drop-shadow(0 5px 12px rgba(91,160,198,.22))}
 
 /* Enlarge only the sign-in diamond artwork without changing its layout footprint. */
-.auth-diamond{transform:scale(7);transform-origin:center center};pointer-events:none
+.auth-diamond{transform:scale(7);transform-origin:center center;pointer-events:none!important;position:relative;z-index:0}.auth-dialog form,.auth-dialog label,.auth-dialog input,.auth-dialog button{position:relative;z-index:1}.auth-dialog .auth-diamond{user-select:none;-webkit-user-drag:none}
