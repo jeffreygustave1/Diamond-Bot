@@ -1,6 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { handleSiteRoutes } from './sites';
 import { handleWidgetRoutes } from './widget';
+import { handleLoungeRoutes } from './lounge';
 import { getWatchCatalog } from './watch-catalog';
 
 interface Env {
@@ -92,6 +93,9 @@ export default {
     }
     const widgetResponse = await handleWidgetRoutes(request, env);
     if (widgetResponse) return widgetResponse;
+
+    const loungeResponse = await handleLoungeRoutes(request, env);
+    if (loungeResponse) return loungeResponse;
 
     const auth = createAuth(env);
     const siteResponse = await handleSiteRoutes(request, env.DB, async () => {
